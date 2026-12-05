@@ -2286,7 +2286,6 @@ func set_minigame_state(data: Dictionary) -> void:
 	_minigame_title.text = str(data.get("title", "STATION"))
 	var prog := clampf(float(data.get("progress", 0.0)), 0.0, 1.0)
 	_minigame_progress.value = prog * 100.0
-	_minigame_progress_fill.bg_color = Color(0.22, 0.88, 0.45) if prog >= 0.99 else Color(0.25, 0.65, 0.95)
 	_minigame_instruction.text = str(data.get("instruction", ""))
 
 	var action_text: String = str(data.get("action_btn_text", ""))
@@ -2939,7 +2938,7 @@ func _refresh_stats() -> void:
 		if _open_pack_btn.visible:
 			_open_pack_btn.text = "Pack öffnen [O] (%d)" % GameState.held_count
 
-	_money_label.text = "%.2f €" % GameState.money
+	_money_label.text = "%.2f EUR" % GameState.money
 	if _last_money >= 0.0 and GameState.money > _last_money:
 		_pop_control(_money_label)
 	_last_money = GameState.money
@@ -2948,8 +2947,6 @@ func _refresh_stats() -> void:
 	if _paper_roll_bar != null:
 		var ratio := clampf(float(GameState.jumbo_roll_remaining) / float(GameState.JUMBO_ROLL_CAPACITY), 0.0, 1.0)
 		_paper_roll_bar.value = ratio * 100.0
-		if _paper_roll_bar_fill != null:
-			_paper_roll_bar_fill.bg_color = UIThemeScript.ACCENT_GOLD if ratio > 0.15 else UIThemeScript.ACCENT_RED
 
 	if _skill_canvas != null:
 		_skill_canvas.queue_redraw()
@@ -2975,7 +2972,7 @@ func _refresh_stats() -> void:
 			btn.disabled = true
 			btn.modulate = Color(0.75, 0.78, 0.85)
 		elif GameState.is_upgrade_maxed(id):
-			btn.text = "%s\n[✓ MAX]" % base_label
+			btn.text = "%s\n[MAX]" % base_label
 			btn.icon = _get_ui_sprite(id)
 			btn.disabled = true
 			btn.modulate = Color(0.45, 1.0, 0.62)
@@ -3010,16 +3007,16 @@ func _refresh_stats() -> void:
 			btn.disabled = not GameState.can_buy_upgrade(id)
 
 	if _prestige_stars_lbl != null:
-		_prestige_stars_lbl.text = "Edition #%d  |  Edition-Sterne: ★ %d" % [GameState.edition_number, GameState.edition_stars]
+		_prestige_stars_lbl.text = "Edition #%d  |  Edition-Sterne: %d" % [GameState.edition_number, GameState.edition_stars]
 	if _prestige_info_lbl != null:
-		_prestige_info_lbl.text = "Set-Wechsel (Prestige) setzt Geld & Tische zurück, behält aber alle deine gezeichneten Karten im Archiv und gewährt permanente Edition-Sterne (★) + Basis-Hype!"
+		_prestige_info_lbl.text = "Set-Wechsel (Prestige) setzt Geld & Tische zurueck, behaelt aber alle deine gezeichneten Karten im Archiv und gewaehrt permanente Edition-Sterne + Basis-Hype!"
 	if _prestige_btn != null:
 		var preview := GameState.get_prestige_stars_preview()
 		if GameState.can_prestige():
-			_prestige_btn.text = "Set #%d starten (+%d ★ & +25%% Basis-Hype)" % [GameState.edition_number + 1, preview]
+			_prestige_btn.text = "Set #%d starten (+%d Sterne & +25%% Basis-Hype)" % [GameState.edition_number + 1, preview]
 			_prestige_btn.disabled = false
 		else:
-			_prestige_btn.text = "Prestige ab 120 verkauften Karten oder 1500 €"
+			_prestige_btn.text = "Prestige ab 120 verkauften Karten oder 1500 EUR"
 			_prestige_btn.disabled = true
 	for pid in _prestige_buttons.keys():
 		var pinfo: Dictionary = _prestige_buttons[pid]
@@ -3030,7 +3027,7 @@ func _refresh_stats() -> void:
 			pbtn.disabled = true
 		else:
 			var pcost := int(GameState.get_upgrade_cost(pid))
-			pbtn.text = "%s — %d ★" % [plabel, pcost]
+			pbtn.text = "%s -- %d Sterne" % [plabel, pcost]
 			pbtn.disabled = not GameState.can_buy_upgrade(pid)
 
 
@@ -3048,12 +3045,7 @@ func _refresh_motif_designs() -> void:
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(44, 56)
 		btn.tooltip_text = "%s (%s)" % [str(d["name"]), str(d["rarity"])]
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.16, 0.25, 0.36, 0.95) if is_active else Color(0.10, 0.12, 0.16, 0.90)
-		sb.border_color = Color(0.35, 1.0, 0.55) if is_active else GameState.RARITY_BORDER.get(str(d["rarity"]), Color.GRAY)
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(6)
-		btn.add_theme_stylebox_override("normal", sb)
+		btn.theme_type_variation = &"PrimaryStampButton" if is_active else &"SecondaryOutlineButton"
 		var tex := TextureRect.new()
 		tex.texture = d["card_texture"]
 		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -3089,7 +3081,7 @@ func _build_coop_panel(root: Control) -> void:
 	_coop_panel.offset_right = 240
 	_coop_panel.offset_top = -225
 	_coop_panel.offset_bottom = 225
-	_coop_panel.add_theme_stylebox_override("panel", _make_panel_sb(Color(0.06, 0.08, 0.13, 0.96), Color(0.28, 0.72, 0.96, 0.75), 16, 20, 18, 2))
+	_coop_panel.theme_type_variation = &"SlateModalPanel"
 	_coop_panel.visible = false
 	root.add_child(_coop_panel)
 
@@ -3100,15 +3092,16 @@ func _build_coop_panel(root: Control) -> void:
 	var hdr := HBoxContainer.new()
 	vbox.add_child(hdr)
 	var title := Label.new()
-	title.text = "Co-op Fabrik (Multiplayer)"
+	title.text = "CO-OP FABRIK (MULTIPLAYER)"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 20)
-	title.modulate = Color(0.65, 0.90, 1.0)
+	title.theme_type_variation = &"MonoTelemetry"
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
 	hdr.add_child(title)
 	var close_btn := Button.new()
-	close_btn.text = "✕"
+	close_btn.text = "X"
 	close_btn.custom_minimum_size = Vector2(36, 32)
-	_style_button(close_btn, Color(0.85, 0.35, 0.35), 8)
+	close_btn.theme_type_variation = &"UtilityFlatButton"
 	close_btn.pressed.connect(func():
 		_coop_panel.visible = false
 		if _player != null:
@@ -3150,10 +3143,9 @@ func _build_coop_panel(root: Control) -> void:
 	url_row.add_child(_coop_url_edit)
 
 	_coop_create_btn = Button.new()
-	_coop_create_btn.text = "Raum erstellen (Host)"
+	_coop_create_btn.text = "RAUM ERSTELLEN (HOST)"
 	_coop_create_btn.custom_minimum_size = Vector2(0, 42)
-	_coop_create_btn.add_theme_font_size_override("font_size", 15)
-	_style_button(_coop_create_btn, Color(0.28, 0.85, 0.52), 10)
+	_coop_create_btn.theme_type_variation = &"PrimaryStampButton"
 	_coop_create_btn.pressed.connect(func():
 		_coop_status_lbl.text = "Erstelle Raum..."
 		NetworkManager.create_room(_coop_name_edit.text, _coop_url_edit.text)
@@ -3169,11 +3161,10 @@ func _build_coop_panel(root: Control) -> void:
 	_coop_code_edit.max_length = 8
 	join_row.add_child(_coop_code_edit)
 	_coop_join_btn = Button.new()
-	_coop_join_btn.text = "Beitreten"
+	_coop_join_btn.text = "BEITRETEN"
 	_coop_join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_coop_join_btn.custom_minimum_size = Vector2(0, 40)
-	_coop_join_btn.add_theme_font_size_override("font_size", 15)
-	_style_button(_coop_join_btn, Color(0.28, 0.72, 0.96), 10)
+	_coop_join_btn.theme_type_variation = &"SecondaryOutlineButton"
 	_coop_join_btn.pressed.connect(func():
 		_coop_status_lbl.text = "Trete Raum bei..."
 		NetworkManager.join_room(_coop_code_edit.text, _coop_name_edit.text, _coop_url_edit.text)
@@ -3189,10 +3180,9 @@ func _build_coop_panel(root: Control) -> void:
 	vbox.add_child(_coop_peers_lbl)
 
 	_coop_leave_btn = Button.new()
-	_coop_leave_btn.text = "Raum verlassen"
+	_coop_leave_btn.text = "RAUM VERLASSEN"
 	_coop_leave_btn.custom_minimum_size = Vector2(0, 38)
-	_coop_leave_btn.add_theme_font_size_override("font_size", 14)
-	_style_button(_coop_leave_btn, Color(0.88, 0.36, 0.34), 10)
+	_coop_leave_btn.theme_type_variation = &"UtilityFlatButton"
 	_coop_leave_btn.visible = false
 	_coop_leave_btn.pressed.connect(func():
 		NetworkManager.leave_room()
@@ -3225,7 +3215,7 @@ func _refresh_coop_panel() -> void:
 	_coop_leave_btn.visible = conn
 	if conn:
 		var role := "Host" if NetworkManager.is_host else "Gast"
-		_coop_status_lbl.text = "Verbunden · Raum-Code: %s (%s)" % [NetworkManager.room_code, role]
+		_coop_status_lbl.text = "Verbunden | Raum-Code: %s (%s)" % [NetworkManager.room_code, role]
 		_coop_status_lbl.modulate = Color(0.45, 0.96, 0.62)
 		var lines: Array[String] = ["Spieler im Raum:"]
 		for pid in NetworkManager.peers.keys():
