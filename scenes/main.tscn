@@ -1,0 +1,522 @@
+[gd_scene load_steps=28 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="2_player"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="3_hud"]
+[ext_resource type="Script" path="res://scripts/stations/paper_rack.gd" id="4_rack"]
+[ext_resource type="Script" path="res://scripts/stations/print_station.gd" id="5_print"]
+[ext_resource type="Script" path="res://scripts/stations/cut_station.gd" id="6_cut"]
+[ext_resource type="Script" path="res://scripts/stations/punch_station.gd" id="7_punch"]
+[ext_resource type="Script" path="res://scripts/stations/shipping_crate.gd" id="8_ship"]
+[ext_resource type="Script" path="res://scripts/stations/craft_station.gd" id="9_craft"]
+[ext_resource type="Script" path="res://scripts/stations/terminal_station.gd" id="10_term"]
+[ext_resource type="Script" path="res://scripts/stations/card_terminal_station.gd" id="11_card_term"]
+[ext_resource type="Script" path="res://scripts/stations/sort_station.gd" id="12_sort"]
+[ext_resource type="Script" path="res://scripts/stations/booster_station.gd" id="13_booster"]
+
+[sub_resource type="Environment" id="Env_1"]
+background_mode = 1
+background_color = Color(0.14, 0.16, 0.2, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.75, 0.78, 0.85, 1)
+ambient_light_energy = 0.55
+
+[sub_resource type="BoxShape3D" id="BoxShape_Floor"]
+size = Vector3(12, 0.2, 10)
+
+[sub_resource type="BoxMesh" id="BoxMesh_Floor"]
+size = Vector3(12, 0.2, 10)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Floor"]
+albedo_color = Color(0.24, 0.25, 0.28, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape_WallNS"]
+size = Vector3(12, 3.6, 0.3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_WallNS"]
+size = Vector3(12, 3.6, 0.3)
+
+[sub_resource type="BoxShape3D" id="BoxShape_WallEW"]
+size = Vector3(0.3, 3.6, 10)
+
+[sub_resource type="BoxMesh" id="BoxMesh_WallEW"]
+size = Vector3(0.3, 3.6, 10)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Wall"]
+albedo_color = Color(0.36, 0.38, 0.42, 1)
+
+[sub_resource type="CapsuleShape3D" id="Capsule_Player"]
+radius = 0.35
+height = 1.7
+
+[sub_resource type="BoxMesh" id="BoxMesh_Unit"]
+size = Vector3(1, 1, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape_Table"]
+size = Vector3(1.5, 0.85, 1.0)
+
+[sub_resource type="BoxMesh" id="BoxMesh_TableTop"]
+size = Vector3(1.5, 0.85, 1.0)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Wood"]
+albedo_color = Color(0.55, 0.4, 0.26, 1)
+
+[sub_resource type="StandardMaterial3D" id="Mat_MatGreen"]
+albedo_color = Color(0.16, 0.45, 0.3, 1)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Metal"]
+albedo_color = Color(0.38, 0.42, 0.48, 1)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Crate"]
+albedo_color = Color(0.68, 0.52, 0.3, 1)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Rack"]
+albedo_color = Color(0.3, 0.35, 0.42, 1)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Screen"]
+albedo_color = Color(0.14, 0.72, 0.88, 1)
+emission_enabled = true
+emission = Color(0.12, 0.65, 0.85, 1)
+emission_energy_multiplier = 1.2
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_1")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 5, 0)
+shadow_enabled = true
+
+[node name="ShopLight1" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 3.1, -1)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 2.2
+omni_range = 8.0
+
+[node name="ShopLight2" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3.1, -1)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 2.2
+omni_range = 8.0
+
+[node name="Room" type="Node3D" parent="."]
+
+[node name="Floor" type="StaticBody3D" parent="Room"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Room/Floor"]
+shape = SubResource("BoxShape_Floor")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Room/Floor"]
+mesh = SubResource("BoxMesh_Floor")
+surface_material_override/0 = SubResource("Mat_Floor")
+
+[node name="WallNorth" type="StaticBody3D" parent="Room"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, -5)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Room/WallNorth"]
+shape = SubResource("BoxShape_WallNS")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Room/WallNorth"]
+mesh = SubResource("BoxMesh_WallNS")
+surface_material_override/0 = SubResource("Mat_Wall")
+
+[node name="WallSouth" type="StaticBody3D" parent="Room"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 5)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Room/WallSouth"]
+shape = SubResource("BoxShape_WallNS")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Room/WallSouth"]
+mesh = SubResource("BoxMesh_WallNS")
+surface_material_override/0 = SubResource("Mat_Wall")
+
+[node name="WallWest" type="StaticBody3D" parent="Room"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 1.8, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Room/WallWest"]
+shape = SubResource("BoxShape_WallEW")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Room/WallWest"]
+mesh = SubResource("BoxMesh_WallEW")
+surface_material_override/0 = SubResource("Mat_Wall")
+
+[node name="WallEast" type="StaticBody3D" parent="Room"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 1.8, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Room/WallEast"]
+shape = SubResource("BoxShape_WallEW")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Room/WallEast"]
+mesh = SubResource("BoxMesh_WallEW")
+surface_material_override/0 = SubResource("Mat_Wall")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 2.2)
+script = ExtResource("2_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+shape = SubResource("Capsule_Player")
+
+[node name="Head" type="Node3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+
+[node name="CameraMount" type="Node3D" parent="Player/Head"]
+
+[node name="Camera3D" type="Camera3D" parent="Player/Head/CameraMount"]
+
+[node name="InteractRay" type="RayCast3D" parent="Player/Head/CameraMount/Camera3D"]
+target_position = Vector3(0, 0, -3.2)
+
+[node name="HeldVisual" type="Node3D" parent="Player/Head/CameraMount/Camera3D"]
+transform = Transform3D(1, 0, 0, 0, 0.94, 0.34, 0, -0.34, 0.94, 0.28, -0.22, -0.45)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Player/Head/CameraMount/Camera3D/HeldVisual"]
+mesh = SubResource("BoxMesh_Unit")
+
+[node name="Stations" type="Node3D" parent="."]
+
+[node name="PaperRack" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -3.8, 0.425, 0.8)
+script = ExtResource("4_rack")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/PaperRack"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/PaperRack"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Rack")
+
+[node name="PaperStack" type="MeshInstance3D" parent="Stations/PaperRack"]
+transform = Transform3D(0.7, 0, 0, 0, 0.25, 0, 0, 0, 0.55, 0, 0.55, 0)
+mesh = SubResource("BoxMesh_Unit")
+
+[node name="Label3D" type="Label3D" parent="Stations/PaperRack"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+visible = false
+billboard = 1
+text = "0. ROHBOGEN-REGAL"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="PrintStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 0.425, -2.5)
+script = ExtResource("5_print")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/PrintStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/PrintStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Wood")
+
+[node name="CameraAnchor" type="Marker3D" parent="Stations/PrintStation"]
+transform = Transform3D(1, 0, 0, 0, 0.587785, 0.809017, 0, -0.809017, 0.587785, 0, 1.52, 0.86)
+
+[node name="SheetVisual" type="MeshInstance3D" parent="Stations/PrintStation"]
+transform = Transform3D(0.42, 0, 0, 0, 0.012, 0, 0, 0, 0.58, 0, 0.435, 0)
+visible = false
+mesh = SubResource("BoxMesh_Unit")
+
+[node name="RollerMesh" type="MeshInstance3D" parent="Stations/PrintStation"]
+transform = Transform3D(0.065, 0, 0, 0, 0.065, 0, 0, 0, 0.34, -0.3, 0.48, 0)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="PressPlate" type="MeshInstance3D" parent="Stations/PrintStation"]
+transform = Transform3D(0.46, 0, 0, 0, 0.04, 0, 0, 0, 0.62, 0, 0.72, 0)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="AutoMachine" type="Node3D" parent="Stations/PrintStation"]
+visible = false
+
+[node name="Body" type="MeshInstance3D" parent="Stations/PrintStation/AutoMachine"]
+transform = Transform3D(0.9, 0, 0, 0, 0.35, 0, 0, 0, 0.65, 0, 0.62, -0.1)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="StatusLabel" type="Label3D" parent="Stations/PrintStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.02, 0)
+visible = false
+billboard = 1
+text = "1. DRUCKTISCH"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="CutStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, 0.425, -2.5)
+script = ExtResource("6_cut")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/CutStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/CutStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_MatGreen")
+
+[node name="CameraAnchor" type="Marker3D" parent="Stations/CutStation"]
+transform = Transform3D(1, 0, 0, 0, 0.374607, 0.927184, 0, -0.927184, 0.374607, 0, 1.4, 0.52)
+
+[node name="StripTop" type="MeshInstance3D" parent="Stations/CutStation"]
+transform = Transform3D(0.42, 0, 0, 0, 0.012, 0, 0, 0, 0.285, 0, 0.435, -0.145)
+visible = false
+mesh = SubResource("BoxMesh_Unit")
+
+[node name="StripBottom" type="MeshInstance3D" parent="Stations/CutStation"]
+transform = Transform3D(0.42, 0, 0, 0, 0.012, 0, 0, 0, 0.285, 0, 0.435, 0.145)
+visible = false
+mesh = SubResource("BoxMesh_Unit")
+
+[node name="CutGuide" type="MeshInstance3D" parent="Stations/CutStation"]
+transform = Transform3D(0.62, 0, 0, 0, 0.006, 0, 0, 0, 0.012, 0, 0.445, 0)
+visible = false
+mesh = SubResource("BoxMesh_Unit")
+
+[node name="BladeMesh" type="MeshInstance3D" parent="Stations/CutStation"]
+transform = Transform3D(0.05, 0, 0, 0, 0.09, 0, 0, 0, 0.14, -0.34, 0.47, 0)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="AutoMachine" type="Node3D" parent="Stations/CutStation"]
+visible = false
+
+[node name="Body" type="MeshInstance3D" parent="Stations/CutStation/AutoMachine"]
+transform = Transform3D(0.9, 0, 0, 0, 0.35, 0, 0, 0, 0.55, 0, 0.62, -0.1)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="StatusLabel" type="Label3D" parent="Stations/CutStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.02, 0)
+visible = false
+billboard = 1
+text = "2. SCHNEIDETISCH"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="PunchStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 0.425, -2.5)
+script = ExtResource("7_punch")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/PunchStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/PunchStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Wood")
+
+[node name="CameraAnchor" type="Marker3D" parent="Stations/PunchStation"]
+transform = Transform3D(1, 0, 0, 0, 0.374607, 0.927184, 0, -0.927184, 0.374607, 0, 1.4, 0.52)
+
+[node name="StripVisual" type="MeshInstance3D" parent="Stations/PunchStation"]
+transform = Transform3D(0.42, 0, 0, 0, 0.012, 0, 0, 0, 0.285, 0, 0.435, 0.24)
+visible = false
+mesh = SubResource("BoxMesh_Unit")
+
+[node name="PunchHead" type="MeshInstance3D" parent="Stations/PunchStation"]
+transform = Transform3D(0.46, 0, 0, 0, 0.08, 0, 0, 0, 0.32, 0, 0.72, 0)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="AutoMachine" type="Node3D" parent="Stations/PunchStation"]
+visible = false
+
+[node name="Body" type="MeshInstance3D" parent="Stations/PunchStation/AutoMachine"]
+transform = Transform3D(0.85, 0, 0, 0, 0.45, 0, 0, 0, 0.55, 0, 0.66, -0.1)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="StatusLabel" type="Label3D" parent="Stations/PunchStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.02, 0)
+visible = false
+billboard = 1
+text = "3. STANZ-STATION"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="ShippingCrate" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 3.8, 0.425, 0.8)
+script = ExtResource("8_ship")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/ShippingCrate"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/ShippingCrate"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Crate")
+
+[node name="CountLabel" type="Label3D" parent="Stations/ShippingCrate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+visible = false
+billboard = 1
+text = "4. VERSANDKISTE"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="CraftStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.425, -0.3)
+script = ExtResource("9_craft")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/CraftStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/CraftStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Wood")
+
+[node name="CuttingMat" type="MeshInstance3D" parent="Stations/CraftStation"]
+transform = Transform3D(0.95, 0, 0, 0, 0.02, 0, 0, 0, 0.72, 0, 0.432, 0)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_MatGreen")
+
+[node name="PencilProp" type="MeshInstance3D" parent="Stations/CraftStation"]
+transform = Transform3D(0.866025, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866025, -0.48, 0.46, 0.22)
+scale = Vector3(0.04, 0.04, 0.26)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Crate")
+
+[node name="ScissorsProp" type="MeshInstance3D" parent="Stations/CraftStation"]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, 0.48, 0.455, 0.2)
+scale = Vector3(0.07, 0.02, 0.24)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="CameraAnchor" type="Marker3D" parent="Stations/CraftStation"]
+transform = Transform3D(1, 0, 0, 0, 0.374607, 0.927184, 0, -0.927184, 0.374607, 0, 1.4, 0.52)
+
+[node name="StatusLabel" type="Label3D" parent="Stations/CraftStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+visible = false
+billboard = 1
+text = "1. BASTELTISCH"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="TerminalStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, -4.1, 0.425, -2.2)
+script = ExtResource("10_term")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/TerminalStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/TerminalStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Rack")
+
+[node name="MonitorStand" type="MeshInstance3D" parent="Stations/TerminalStation"]
+transform = Transform3D(0.12, 0, 0, 0, 0.28, 0, 0, 0, 0.12, 0, 0.56, -0.1)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="MonitorFrame" type="MeshInstance3D" parent="Stations/TerminalStation"]
+transform = Transform3D(0.75, 0, 0, 0, 0.48, 0, 0, 0, 0.06, 0, 0.82, -0.08)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="MonitorScreen" type="MeshInstance3D" parent="Stations/TerminalStation"]
+transform = Transform3D(0.66, 0, 0, 0, 0.39, 0, 0, 0, 0.02, 0, 0.82, -0.045)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Screen")
+
+[node name="StatusLabel" type="Label3D" parent="Stations/TerminalStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0)
+visible = false
+billboard = 1
+text = "MASCHINEN-SHOP"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="CardTerminalStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(0.707107, 0, -0.707107, 0, 1, 0, 0.707107, 0, 0.707107, 4.1, 0.425, -2.2)
+script = ExtResource("11_card_term")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/CardTerminalStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/CardTerminalStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Rack")
+
+[node name="MonitorStand" type="MeshInstance3D" parent="Stations/CardTerminalStation"]
+transform = Transform3D(0.12, 0, 0, 0, 0.28, 0, 0, 0, 0.12, 0, 0.56, -0.1)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="MonitorFrame" type="MeshInstance3D" parent="Stations/CardTerminalStation"]
+transform = Transform3D(0.75, 0, 0, 0, 0.48, 0, 0, 0, 0.06, 0, 0.82, -0.08)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="MonitorScreen" type="MeshInstance3D" parent="Stations/CardTerminalStation"]
+transform = Transform3D(0.66, 0, 0, 0, 0.39, 0, 0, 0, 0.02, 0, 0.82, -0.045)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Crate")
+
+[node name="StatusLabel" type="Label3D" parent="Stations/CardTerminalStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, 0)
+visible = false
+billboard = 1
+text = "KARTEN-ARCHIV"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="SortStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0.425, 0.4)
+script = ExtResource("12_sort")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/SortStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/SortStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_MatGreen")
+
+[node name="AutoMachine" type="Node3D" parent="Stations/SortStation"]
+visible = false
+
+[node name="Body" type="MeshInstance3D" parent="Stations/SortStation/AutoMachine"]
+transform = Transform3D(0.85, 0, 0, 0, 0.32, 0, 0, 0, 0.55, 0, 0.60, -0.1)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="StatusLabel" type="Label3D" parent="Stations/SortStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+visible = false
+billboard = 1
+text = "5. SORTIER- / QC-TISCH"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="BoosterStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.8, 0.425, 0.4)
+script = ExtResource("13_booster")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Stations/BoosterStation"]
+shape = SubResource("BoxShape_Table")
+
+[node name="TableTop" type="MeshInstance3D" parent="Stations/BoosterStation"]
+mesh = SubResource("BoxMesh_TableTop")
+surface_material_override/0 = SubResource("Mat_Rack")
+
+[node name="AutoMachine" type="Node3D" parent="Stations/BoosterStation"]
+visible = false
+
+[node name="Body" type="MeshInstance3D" parent="Stations/BoosterStation/AutoMachine"]
+transform = Transform3D(0.85, 0, 0, 0, 0.38, 0, 0, 0, 0.55, 0, 0.62, -0.1)
+mesh = SubResource("BoxMesh_Unit")
+surface_material_override/0 = SubResource("Mat_Metal")
+
+[node name="StatusLabel" type="Label3D" parent="Stations/BoosterStation"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+visible = false
+billboard = 1
+text = "6. BOOSTER-TISCH"
+font_size = 18
+pixel_size = 0.0024
+
+[node name="Conveyors" type="Node3D" parent="."]
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")

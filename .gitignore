@@ -1,0 +1,25 @@
+# Godot 4+
+.godot/
+*.translation
+export.cfg
+*.tmp
+
+# Build artifacts
+build/
+
+# Local CI toolchain cache
+.ci/godot/
+.ci/godot.zip
+.ci/templates/
+.ci/templates.tpz
+
+# Python / Blender tools cache & logs
+tools/server.log
+tools/**/__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~

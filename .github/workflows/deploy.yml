@@ -1,0 +1,112 @@
+name: Build & Deploy to Itch.io
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'README.md'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Check latest main
+        id: freshness
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+            echo "can_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch origin main
+          latest="$(git rev-parse origin/main)"
+          if [ "$latest" = "$GITHUB_SHA" ]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+            echo "can_deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Deploying latest main: $GITHUB_SHA"
+          else
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
+            echo "can_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping stale commit $GITHUB_SHA because latest main is $latest"
+          fi
+
+      - name: Install Godot 4.7 and export templates
+        if: steps.freshness.outputs.is_latest == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/godot .ci/templates "$HOME/.local/share/godot/export_templates/4.7.stable"
+          curl -fL https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_linux.x86_64.zip -o .ci/godot.zip
+          unzip -q .ci/godot.zip -d .ci/godot
+          chmod +x .ci/godot/Godot_v4.7-stable_linux.x86_64
+          curl -fL https://github.com/godotengine/godot/releases/download/4.7-stable/Godot_v4.7-stable_export_templates.tpz -o .ci/templates.tpz
+          unzip -q .ci/templates.tpz -d .ci/templates
+          cp -a .ci/templates/templates/. "$HOME/.local/share/godot/export_templates/4.7.stable/"
+
+      - name: Rebuild Godot import cache
+        if: steps.freshness.outputs.is_latest == 'true'
+        shell: bash
+        env:
+          GODOT_BIN: ${{ github.workspace }}/.ci/godot/Godot_v4.7-stable_linux.x86_64
+        run: |
+          set -euo pipefail
+          rm -rf .godot
+          mkdir -p build/web
+          "${GODOT_BIN}" --headless --editor --path . --script .ci/reimport_assets.gd
+
+      - name: Export and validate Godot Web build
+        if: steps.freshness.outputs.is_latest == 'true'
+        shell: bash
+        env:
+          GODOT_BIN: ${{ github.workspace }}/.ci/godot/Godot_v4.7-stable_linux.x86_64
+        run: bash ./export_web.sh
+
+      - name: Upload Web build artifact
+        if: steps.freshness.outputs.is_latest == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tcg-factory-web
+          path: build/web/
+          retention-days: 14
+
+      - name: Check itch.io secrets
+        id: itch_secrets
+        if: steps.freshness.outputs.can_deploy == 'true'
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.BUTLER_API_KEY != '' }}
+          HAS_GAME: ${{ secrets.ITCH_GAME_ID != '' }}
+          HAS_USER: ${{ secrets.ITCH_USERNAME != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ] && [ "$HAS_GAME" = "true" ] && [ "$HAS_USER" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping itch.io publish: set BUTLER_API_KEY, ITCH_GAME_ID, and ITCH_USERNAME repository secrets to enable automatic itch.io deploys."
+          fi
+
+      - name: Publish to itch.io
+        if: steps.freshness.outputs.can_deploy == 'true' && steps.itch_secrets.outputs.ready == 'true'
+        uses: josephbmanley/butler-publish-itchio-action@master
+        env:
+          BUTLER_CREDENTIALS: ${{ secrets.BUTLER_API_KEY }}
+          CHANNEL: web
+          ITCH_GAME: ${{ secrets.ITCH_GAME_ID }}
+          ITCH_USER: ${{ secrets.ITCH_USERNAME }}
+          PACKAGE: build/web
