@@ -23,6 +23,7 @@ var output_buffer: Array[Dictionary] = []
 var is_jammed: bool = false
 var _auto_cycles: int = 0
 var _sheet_card_id: int = 1
+var _sheet_card_ids: Array = []
 var _current_item_type: int = GameState.ItemType.UNCUT_SHEET
 var _sheet_cut_info: Dictionary = {}
 var _auto_timer: float = 0.0
@@ -100,24 +101,32 @@ func _sync_stacks() -> void:
 		if m.visible:
 			var item := input_buffer[i]
 			var cid := int(item.get("card_id", GameState.active_card_id))
+			var cids: Array = item.get("card_ids", [])
 			var bm := m.mesh as BoxMesh
 			if bm != null:
 				bm.size = GameState.SIZE_SHEET
 			m.scale = Vector3(s, 1.0, s)
-			GameState.apply_printed_top(m, GameState.get_sheet_texture_for(cid))
+			if cids.is_empty():
+				GameState.apply_printed_top(m, GameState.get_sheet_texture_for(cid))
+			else:
+				GameState.apply_printed_top(m, GameState.get_multi_sheet_texture(cids))
 	for i in range(_output_stack_meshes.size()):
 		var m := _output_stack_meshes[i]
 		m.visible = i < output_buffer.size()
 		if m.visible:
 			var item := output_buffer[i]
 			var cid := int(item.get("card_id", GameState.active_card_id))
+			var cids: Array = item.get("card_ids", [])
 			var q := float(item.get("quality", 1.0))
 			var cinfo: Dictionary = item.get("cut_info", {})
 			var bm := m.mesh as BoxMesh
 			if bm != null:
 				bm.size = GameState.SIZE_STRIP
 			m.scale = Vector3(s, 1.0, s)
-			GameState.apply_printed_top(m, GameState.get_miscut_strip_texture(cid, i % 2, q, cinfo))
+			if cids.is_empty():
+				GameState.apply_printed_top(m, GameState.get_miscut_strip_texture(cid, i % 2, q, cinfo))
+			else:
+				GameState.apply_printed_top(m, GameState.get_multi_strip_texture(cids, q, cinfo))
 
 
 func supports_intern() -> bool:
@@ -198,12 +207,15 @@ func on_interact(player) -> void:
 			var res := GameState.consume_held(held_t, count)
 			if res.ok:
 				var ids: Array = res.get("card_ids", [])
+				var slots: Array = res.get("card_slots", [])
 				var qs: Array = res.get("qualities", [])
 				var cinfos: Array = res.get("cut_infos", [])
 				for i in range(count):
+					var cid_i := int(ids[i]) if i < ids.size() else GameState.active_card_id
 					input_buffer.append({
 						"quality": float(qs[i]) if i < qs.size() else float(res.quality),
-						"card_id": int(ids[i]) if i < ids.size() else GameState.active_card_id,
+						"card_id": cid_i,
+						"card_ids": slots[i] if i < slots.size() else [cid_i],
 						"item_type": held_t,
 						"cut_info": cinfos[i] if i < cinfos.size() else {},
 					})
@@ -240,6 +252,7 @@ func _load_next_sheet() -> bool:
 	var loaded := false
 	var q := 1.0
 	var cid := GameState.active_card_id
+	var cids: Array = []
 	var itype := GameState.ItemType.UNCUT_SHEET
 	var cinfo: Dictionary = {}
 	if _has_held_cuttable():
@@ -249,11 +262,13 @@ func _load_next_sheet() -> bool:
 			loaded = true
 			q = res.quality
 			cid = int(res.get("card_id", GameState.active_card_id))
+			cids = res.get("slot_card_ids", [cid])
 			cinfo = res.get("cut_info", {})
 	elif input_buffer.size() > 0:
 		var item: Dictionary = input_buffer.pop_front()
 		q = float(item.get("quality", 1.0))
 		cid = int(item.get("card_id", GameState.active_card_id))
+		cids = item.get("card_ids", [cid])
 		itype = int(item.get("item_type", GameState.ItemType.UNCUT_SHEET))
 		cinfo = item.get("cut_info", {})
 		loaded = true
@@ -265,6 +280,7 @@ func _load_next_sheet() -> bool:
 	_completing = false
 	_sheet_quality = q
 	_sheet_card_id = cid
+	_sheet_card_ids = cids.duplicate()
 	_current_item_type = itype
 	_sheet_cut_info = cinfo
 	_deviation_accum = 0.0
@@ -281,7 +297,7 @@ func _pickup_output_strips() -> void:
 	var taken := 0
 	while output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.CARD_STRIP, 1):
 		var item: Dictionary = output_buffer.pop_front()
-		GameState.add_held(GameState.ItemType.CARD_STRIP, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)), 0.0, item.get("cut_info", {}))
+		GameState.add_held(GameState.ItemType.CARD_STRIP, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)), 0.0, item.get("cut_info", {}), item.get("card_ids", []))
 		taken += 1
 	if taken > 0:
 		GameState.play_pickup_sfx()
@@ -307,8 +323,10 @@ func _reset_visuals() -> void:
 	var strip_half_z := GameState.SIZE_STRIP.z * s * 0.5 + 0.002
 	strip_top.position = Vector3(0.0, 0.435, -strip_half_z)
 	strip_bottom.position = Vector3(0.0, 0.435, strip_half_z)
-	GameState.apply_printed_top(strip_top, GameState.get_strip_texture_for(_sheet_card_id, 0))
-	GameState.apply_printed_top(strip_bottom, GameState.get_strip_texture_for(_sheet_card_id, 1))
+	var row0 := _slice_row_card_ids(_sheet_card_ids, _sheet_card_id, 0)
+	var row1 := _slice_row_card_ids(_sheet_card_ids, _sheet_card_id, 1)
+	GameState.apply_printed_top(strip_top, GameState.get_multi_strip_texture(row0))
+	GameState.apply_printed_top(strip_bottom, GameState.get_multi_strip_texture(row1))
 
 
 func _update_guide_color(dev: float) -> void:
@@ -389,6 +407,7 @@ func on_exit_station() -> void:
 		input_buffer.push_front({
 			"quality": _sheet_quality,
 			"card_id": _sheet_card_id,
+			"card_ids": _sheet_card_ids,
 			"item_type": _current_item_type,
 			"cut_info": _sheet_cut_info,
 		})
@@ -448,13 +467,15 @@ func _process(delta: float) -> void:
 				var item: Dictionary = input_buffer.pop_front()
 				var q := float(item.get("quality", 1.0)) + get_intern_quality_bonus()
 				var cid := int(item.get("card_id", GameState.active_card_id))
+				var sheet_cids: Array = item.get("card_ids", [cid])
 				var in_cinfo: Dictionary = item.get("cut_info", {})
 				var mal_chance := GameState.get_malfunction_chance() * 0.65 * (1.0 - get_intern_jam_resist())
 				if randf() < mal_chance:
 					q = minf(q, 0.72)
 				var strips_out := GameState.get_strips_per_sheet()
-				for _k in range(strips_out):
-					output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.CARD_STRIP, "cut_info": in_cinfo})
+				for k in range(strips_out):
+					var row_cids := _slice_row_card_ids(sheet_cids, cid, k)
+					output_buffer.append({"quality": q, "card_id": int(row_cids[0]), "card_ids": row_cids, "item_type": GameState.ItemType.CARD_STRIP, "cut_info": in_cinfo})
 				_auto_cycles += 1
 				if _auto_cycles >= 10 and randf() < mal_chance:
 					is_jammed = true
@@ -479,8 +500,10 @@ func _complete_cut() -> void:
 	strip_bottom.visible = false
 	var strip_sz := GameState.get_item_size(GameState.ItemType.CARD_STRIP)
 	var sz_half := strip_sz.z * 0.5 + 0.002
-	_spawn_phys_strip(Vector3(0.0, 0.44, -sz_half), GameState.get_strip_texture_for(_sheet_card_id, 0), Vector3(randf_range(-0.12, 0.12), 0.48, -0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
-	_spawn_phys_strip(Vector3(0.0, 0.44, sz_half), GameState.get_strip_texture_for(_sheet_card_id, 1), Vector3(randf_range(-0.12, 0.12), 0.48, 0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
+	var row0 := _slice_row_card_ids(_sheet_card_ids, _sheet_card_id, 0)
+	var row1 := _slice_row_card_ids(_sheet_card_ids, _sheet_card_id, 1)
+	_spawn_phys_strip(Vector3(0.0, 0.44, -sz_half), GameState.get_multi_strip_texture(row0), Vector3(randf_range(-0.12, 0.12), 0.48, -0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
+	_spawn_phys_strip(Vector3(0.0, 0.44, sz_half), GameState.get_multi_strip_texture(row1), Vector3(randf_range(-0.12, 0.12), 0.48, 0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
 
 	var avg_dev := _deviation_accum / float(maxi(1, _deviation_samples))
 	var avg_signed := _signed_dev_accum / float(maxi(1, _deviation_samples))
@@ -490,8 +513,9 @@ func _complete_cut() -> void:
 	cut_info["offset_y"] = clampf(avg_signed / 0.11, -0.45, 0.45)
 	cut_info["skew_deg"] = clampf(avg_signed * 55.0, -10.0, 10.0) if cut_mult < 0.95 else 0.0
 	var strips_out := GameState.get_strips_per_sheet()
-	for _k in range(strips_out):
-		output_buffer.append({"quality": final_q, "card_id": _sheet_card_id, "item_type": GameState.ItemType.CARD_STRIP, "cut_info": cut_info})
+	for k in range(strips_out):
+		var row_cids := _slice_row_card_ids(_sheet_card_ids, _sheet_card_id, k)
+		output_buffer.append({"quality": final_q, "card_id": int(row_cids[0]), "card_ids": row_cids, "item_type": GameState.ItemType.CARD_STRIP, "cut_info": cut_info})
 	_sync_stacks()
 	GameState.state_changed.emit()
 	var out_count := strips_out
@@ -567,10 +591,26 @@ func conveyor_can_accept_item(data: Dictionary) -> bool:
 	return itype == GameState.ItemType.UNCUT_SHEET
 
 
+func _slice_row_card_ids(sheet_cids: Array, fallback_cid: int, row_idx: int) -> Array:
+	var cps := GameState.get_cards_per_strip()
+	var out: Array = []
+	if sheet_cids.is_empty():
+		for _i in range(cps):
+			out.append(fallback_cid)
+		return out
+	var start := row_idx * cps
+	for i in range(cps):
+		out.append(int(sheet_cids[(start + i) % sheet_cids.size()]))
+	return out
+
+
 func conveyor_receive_item(data: Dictionary) -> void:
+	var cid := int(data.get("card_id", GameState.active_card_id))
+	var cids: Array = data.get("card_ids", [])
 	input_buffer.append({
 		"quality": float(data.get("quality", 1.0)),
-		"card_id": int(data.get("card_id", GameState.active_card_id)),
+		"card_id": cid,
+		"card_ids": cids if not cids.is_empty() else [cid],
 		"item_type": int(data.get("item_type", GameState.ItemType.UNCUT_SHEET)),
 		"cut_info": data.get("cut_info", {}),
 	})
@@ -594,6 +634,7 @@ func conveyor_try_take() -> Dictionary:
 		"ok": true,
 		"quality": float(item.get("quality", 1.0)),
 		"card_id": int(item.get("card_id", GameState.active_card_id)),
+		"card_ids": item.get("card_ids", []),
 		"item_type": int(item.get("item_type", GameState.ItemType.CARD_STRIP)),
 		"cut_info": item.get("cut_info", {}),
 	}

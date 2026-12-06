@@ -104,6 +104,8 @@ var _pack_open_panel: PanelContainer
 var _pack_cards_row: HBoxContainer
 var _pack_summary_lbl: Label
 var _pack_again_btn: Button
+var _pack_reveal_all_btn: Button
+var _pack_card_flip_fns: Array[Callable] = []
 var _primary_prompt_text: String = ""
 var _secondary_prompt_text: String = ""
 var _touch_build_btn: Button
@@ -149,6 +151,9 @@ var _terminal_buttons: Dictionary = {}
 var _catalog_panel: PanelContainer
 var _catalog_list: VBoxContainer
 var _catalog_rotate_btn: Button
+var _catalog_mix_btn: Button
+var _catalog_name_edit: LineEdit
+var _catalog_elem_opt: OptionButton
 var _catalog_new_rare_btn: Button
 var _catalog_new_leg_btn: Button
 var _catalog_new_mythic_btn: Button
@@ -1356,6 +1361,36 @@ func _build_catalog_panel(root: Control) -> void:
 	close_btn.pressed.connect(close_upgrade_panel)
 	header_row.add_child(close_btn)
 
+	var creator_row := HBoxContainer.new()
+	creator_row.add_theme_constant_override("separation", 6)
+	outer_vbox.add_child(creator_row)
+
+	_catalog_name_edit = LineEdit.new()
+	_catalog_name_edit.placeholder_text = "Kartenname (optional, z.B. Chat-Golem)..."
+	_catalog_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_catalog_name_edit.custom_minimum_size = Vector2(0, 32)
+	creator_row.add_child(_catalog_name_edit)
+
+	_catalog_elem_opt = OptionButton.new()
+	_catalog_elem_opt.custom_minimum_size = Vector2(110, 32)
+	_catalog_elem_opt.add_item("Auto-Element", 0)
+	for el_i in range(GameState.CARD_ELEMENTS.size()):
+		_catalog_elem_opt.add_item(GameState.CARD_ELEMENTS[el_i], el_i + 1)
+	creator_row.add_child(_catalog_elem_opt)
+
+	var apply_active_btn := Button.new()
+	apply_active_btn.text = "Aktive umbenennen"
+	apply_active_btn.custom_minimum_size = Vector2(138, 32)
+	apply_active_btn.theme_type_variation = &"SecondaryOutlineButton"
+	apply_active_btn.pressed.connect(func():
+		var el_str: String = "" if _catalog_elem_opt.selected <= 0 else str(GameState.CARD_ELEMENTS[_catalog_elem_opt.selected - 1])
+		GameState.update_card_design(GameState.active_card_id, _catalog_name_edit.text, el_str)
+		_catalog_name_edit.text = ""
+		GameState.play_pickup_sfx()
+		_show_toast("Aktive Karte aktualisiert!")
+	)
+	creator_row.add_child(apply_active_btn)
+
 	var top_actions := HBoxContainer.new()
 	top_actions.add_theme_constant_override("separation", 6)
 	outer_vbox.add_child(top_actions)
@@ -1365,7 +1400,9 @@ func _build_catalog_panel(root: Control) -> void:
 	new_common_btn.custom_minimum_size = Vector2(0, 34)
 	new_common_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	new_common_btn.pressed.connect(func():
-		GameState.create_card_design("", "Common", true)
+		var el_str: String = "" if _catalog_elem_opt.selected <= 0 else str(GameState.CARD_ELEMENTS[_catalog_elem_opt.selected - 1])
+		GameState.create_card_design(_catalog_name_edit.text, "Common", true, el_str)
+		_catalog_name_edit.text = ""
 		GameState.play_pickup_sfx()
 		_show_toast("Neue Karte erstellt & aktiviert!")
 	)
@@ -1376,7 +1413,9 @@ func _build_catalog_panel(root: Control) -> void:
 	_catalog_new_rare_btn.custom_minimum_size = Vector2(0, 34)
 	_catalog_new_rare_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_catalog_new_rare_btn.pressed.connect(func():
-		GameState.create_card_design("", "Rare", true)
+		var el_str: String = "" if _catalog_elem_opt.selected <= 0 else str(GameState.CARD_ELEMENTS[_catalog_elem_opt.selected - 1])
+		GameState.create_card_design(_catalog_name_edit.text, "Rare", true, el_str)
+		_catalog_name_edit.text = ""
 		GameState.play_step_complete_sfx()
 		_show_toast("Neue Rare-Karte erstellt!")
 	)
@@ -1387,7 +1426,9 @@ func _build_catalog_panel(root: Control) -> void:
 	_catalog_new_leg_btn.custom_minimum_size = Vector2(0, 34)
 	_catalog_new_leg_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_catalog_new_leg_btn.pressed.connect(func():
-		GameState.create_card_design("", "Legendary", true)
+		var el_str: String = "" if _catalog_elem_opt.selected <= 0 else str(GameState.CARD_ELEMENTS[_catalog_elem_opt.selected - 1])
+		GameState.create_card_design(_catalog_name_edit.text, "Legendary", true, el_str)
+		_catalog_name_edit.text = ""
 		GameState.play_success_sfx()
 		_show_toast("Neue Legendary-Karte erstellt!")
 	)
@@ -1398,21 +1439,39 @@ func _build_catalog_panel(root: Control) -> void:
 	_catalog_new_mythic_btn.custom_minimum_size = Vector2(0, 34)
 	_catalog_new_mythic_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_catalog_new_mythic_btn.pressed.connect(func():
-		GameState.create_card_design("", "Mythic", true)
+		var el_str: String = "" if _catalog_elem_opt.selected <= 0 else str(GameState.CARD_ELEMENTS[_catalog_elem_opt.selected - 1])
+		GameState.create_card_design(_catalog_name_edit.text, "Mythic", true, el_str)
+		_catalog_name_edit.text = ""
 		GameState.play_success_sfx()
 		_show_toast("Neue 1-of-1 Mythic-Karte erstellt!")
 	)
 	top_actions.add_child(_catalog_new_mythic_btn)
 
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 6)
+	outer_vbox.add_child(mode_row)
+
+	_catalog_mix_btn = Button.new()
+	_catalog_mix_btn.text = "Bogen-Mix (mehrere Motive pro Bogen): AN"
+	_catalog_mix_btn.custom_minimum_size = Vector2(0, 32)
+	_catalog_mix_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_catalog_mix_btn.pressed.connect(func():
+		GameState.sheet_mix_mode = not GameState.sheet_mix_mode
+		GameState.play_pickup_sfx()
+		_refresh_catalog()
+	)
+	mode_row.add_child(_catalog_mix_btn)
+
 	_catalog_rotate_btn = Button.new()
 	_catalog_rotate_btn.text = "Set-Rotation: AUS"
-	_catalog_rotate_btn.custom_minimum_size = Vector2(0, 34)
+	_catalog_rotate_btn.custom_minimum_size = Vector2(0, 32)
+	_catalog_rotate_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_catalog_rotate_btn.pressed.connect(func():
 		GameState.auto_rotate_cards = not GameState.auto_rotate_cards
 		GameState.play_pickup_sfx()
 		_refresh_catalog()
 	)
-	outer_vbox.add_child(_catalog_rotate_btn)
+	mode_row.add_child(_catalog_rotate_btn)
 
 	_binder_summary_lbl = Label.new()
 	_binder_summary_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1433,10 +1492,10 @@ func _build_catalog_panel(root: Control) -> void:
 func _build_pack_open_panel(root: Control) -> void:
 	_pack_open_panel = PanelContainer.new()
 	_pack_open_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_pack_open_panel.offset_left = -335
-	_pack_open_panel.offset_right = 335
-	_pack_open_panel.offset_top = -185
-	_pack_open_panel.offset_bottom = 185
+	_pack_open_panel.offset_left = -410
+	_pack_open_panel.offset_right = 410
+	_pack_open_panel.offset_top = -235
+	_pack_open_panel.offset_bottom = 235
 	_pack_open_panel.visible = false
 	_pack_open_panel.theme_type_variation = &"SlateModalPanel"
 	root.add_child(_pack_open_panel)
@@ -1446,16 +1505,24 @@ func _build_pack_open_panel(root: Control) -> void:
 	_pack_open_panel.add_child(vbox)
 
 	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(header_row)
 
 	var title := Label.new()
-	title.text = "BOOSTER-PACK GEOEFFNET!"
+	title.text = "BOOSTER-PACK GEOEFFNET! (Klicke Karten zum Aufdecken)"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.theme_type_variation = &"MonoTelemetry"
-	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_font_size_override("font_size", 17)
 	title.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
 	header_row.add_child(title)
+
+	_pack_reveal_all_btn = Button.new()
+	_pack_reveal_all_btn.text = "ALLE AUFDECKEN"
+	_pack_reveal_all_btn.custom_minimum_size = Vector2(150, 32)
+	_pack_reveal_all_btn.theme_type_variation = &"PrimaryStampButton"
+	_pack_reveal_all_btn.pressed.connect(_reveal_all_pack_cards)
+	header_row.add_child(_pack_reveal_all_btn)
 
 	var close_btn := Button.new()
 	close_btn.text = "X"
@@ -1466,7 +1533,8 @@ func _build_pack_open_panel(root: Control) -> void:
 
 	_pack_cards_row = HBoxContainer.new()
 	_pack_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_pack_cards_row.add_theme_constant_override("separation", 10)
+	_pack_cards_row.add_theme_constant_override("separation", 12)
+	_pack_cards_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_pack_cards_row)
 
 	_pack_summary_lbl = Label.new()
@@ -1482,7 +1550,7 @@ func _build_pack_open_panel(root: Control) -> void:
 
 	_pack_again_btn = Button.new()
 	_pack_again_btn.text = "NAECHSTES PACK OEFFNEN"
-	_pack_again_btn.custom_minimum_size = Vector2(200, 40)
+	_pack_again_btn.custom_minimum_size = Vector2(210, 40)
 	_pack_again_btn.theme_type_variation = &"PrimaryStampButton"
 	_pack_again_btn.pressed.connect(open_held_booster_pack)
 	btn_row.add_child(_pack_again_btn)
@@ -1493,6 +1561,16 @@ func _build_pack_open_panel(root: Control) -> void:
 	done_btn.theme_type_variation = &"SecondaryOutlineButton"
 	done_btn.pressed.connect(close_upgrade_panel)
 	btn_row.add_child(done_btn)
+
+
+func _reveal_all_pack_cards() -> void:
+	for i in range(_pack_card_flip_fns.size()):
+		var fn: Callable = _pack_card_flip_fns[i]
+		if fn.is_valid():
+			if i == 0:
+				fn.call()
+			else:
+				get_tree().create_timer(float(i) * 0.11).timeout.connect(fn)
 
 
 func open_held_booster_pack() -> void:
@@ -1511,36 +1589,87 @@ func open_held_booster_pack() -> void:
 	if _player != null:
 		_player.set_ui_menu_mode(true)
 
+	_pack_card_flip_fns.clear()
 	for ch in _pack_cards_row.get_children():
 		ch.queue_free()
 
 	var variant_colors := {
-		"normal": Color(0.65, 0.72, 0.82),
-		"holo": Color(0.35, 0.88, 1.0),
-		"misprint": Color(0.95, 0.45, 0.35),
-		"graded": Color(0.45, 0.95, 0.55),
+		"normal": Color(0.68, 0.74, 0.84),
+		"holo": Color(0.28, 0.88, 1.0),
+		"misprint": Color(0.96, 0.45, 0.32),
+		"graded": Color(0.40, 0.96, 0.56),
 		"jackpot": Color(1.0, 0.86, 0.22),
 	}
+	var rarity_colors := {
+		"Common": Color(0.62, 0.68, 0.76),
+		"Rare": Color(0.28, 0.78, 1.0),
+		"Legendary": Color(1.0, 0.82, 0.22),
+		"Mythic": Color(0.95, 0.32, 0.88),
+	}
 	var pulls: Array = res.get("pulls", [])
-	for p in pulls:
+	var revealed_count := [0]
+	var total_pulls := pulls.size()
+	if _pack_reveal_all_btn != null:
+		_pack_reveal_all_btn.visible = true
+		_pack_reveal_all_btn.disabled = false
+
+	for idx in range(pulls.size()):
+		var p: Dictionary = pulls[idx]
 		var cid := int(p.get("card_id", 1))
 		var cname := str(p.get("name", "Karte"))
 		var rarity := str(p.get("rarity", "Common"))
+		var element := str(p.get("element", "Feuer"))
 		var variant := str(p.get("variant", "normal"))
+		var card_val := float(p.get("value", 5.0))
 		var is_new := bool(p.get("is_new", false))
+		var is_chase := bool(p.get("is_chase", idx == 4))
+
+		var rcol: Color = rarity_colors.get(rarity, Color(0.65, 0.72, 0.82))
+		var vcol: Color = variant_colors.get(variant, Color(0.68, 0.74, 0.84))
 
 		var card_box := PanelContainer.new()
 		card_box.theme_type_variation = &"MatInsetPanel"
-		card_box.custom_minimum_size = Vector2(114, 195)
+		card_box.custom_minimum_size = Vector2(142, 266)
+		card_box.pivot_offset = Vector2(71, 133)
+		card_box.self_modulate = rcol.lerp(Color.WHITE, 0.35)
 		_pack_cards_row.add_child(card_box)
 
+		# Face-down back cover
+		var back_btn := Button.new()
+		back_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		back_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		back_btn.theme_type_variation = &"SecondaryOutlineButton"
+		back_btn.text = "%s\n\n%s\n\n[KLICK]" % [
+			"★ CHASE 5/5 ★" if is_chase else ("KARTE %d/5" % (idx + 1)),
+			rarity.to_upper() if (is_chase or rarity != "Common") else "TIPPEN"
+		]
+		back_btn.add_theme_color_override("font_color", rcol if (is_chase or rarity != "Common") else TCGFactoryTheme.COL_OFFWHITE)
+		card_box.add_child(back_btn)
+
+		# Face-up revealed content
 		var cv := VBoxContainer.new()
 		cv.add_theme_constant_override("separation", 4)
+		cv.visible = false
 		card_box.add_child(cv)
+
+		var tag_lbl := Label.new()
+		var v_tag := variant.to_upper()
+		if variant == "holo":
+			v_tag = "★ HOLO ★"
+		elif variant == "jackpot":
+			v_tag = "★ JACKPOT ★"
+		elif variant == "graded":
+			v_tag = "GRADED 10"
+		tag_lbl.text = ("%s · NEU!" % v_tag) if is_new else v_tag
+		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tag_lbl.theme_type_variation = &"MonoTelemetry"
+		tag_lbl.add_theme_font_size_override("font_size", 11)
+		tag_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_CMYK_Y if is_new else vcol)
+		cv.add_child(tag_lbl)
 
 		var tr := TextureRect.new()
 		tr.texture = GameState.get_card_texture_for(cid)
-		tr.custom_minimum_size = Vector2(88, 124)
+		tr.custom_minimum_size = Vector2(110, 156)
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		cv.add_child(tr)
@@ -1548,20 +1677,58 @@ func open_held_booster_pack() -> void:
 		var n_lbl := Label.new()
 		n_lbl.text = cname
 		n_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		n_lbl.add_theme_font_size_override("font_size", 11)
+		n_lbl.add_theme_font_size_override("font_size", 12)
+		n_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
 		n_lbl.clip_text = true
 		cv.add_child(n_lbl)
 
-		var v_lbl := Label.new()
-		v_lbl.text = ("%s * NEU!" % variant.to_upper()) if is_new else variant.to_upper()
-		v_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v_lbl.theme_type_variation = &"MonoTelemetry"
-		v_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_CMYK_Y if is_new else TCGFactoryTheme.COL_OFFWHITE)
-		cv.add_child(v_lbl)
+		var meta_lbl := Label.new()
+		meta_lbl.text = "%s · %s" % [element, rarity]
+		meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		meta_lbl.add_theme_font_size_override("font_size", 11)
+		meta_lbl.add_theme_color_override("font_color", rcol)
+		cv.add_child(meta_lbl)
+
+		var val_lbl := Label.new()
+		val_lbl.text = "%.1f EUR" % card_val
+		val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		val_lbl.theme_type_variation = &"MonoTelemetry"
+		val_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_CMYK_Y if (variant in ["holo", "jackpot", "graded"] or rarity in ["Legendary", "Mythic"]) else TCGFactoryTheme.COL_OFFWHITE)
+		cv.add_child(val_lbl)
+
+		var flipped := [false]
+		var flip_fn := func():
+			if flipped[0] or not is_instance_valid(card_box):
+				return
+			flipped[0] = true
+			revealed_count[0] += 1
+			if revealed_count[0] >= total_pulls and _pack_reveal_all_btn != null:
+				_pack_reveal_all_btn.visible = false
+			if variant in ["jackpot", "graded"] or rarity in ["Legendary", "Mythic"]:
+				GameState.play_success_sfx()
+			elif variant == "holo" or rarity == "Rare":
+				GameState.play_step_complete_sfx()
+			else:
+				GameState.play_pickup_sfx()
+			var tw := card_box.create_tween()
+			tw.tween_property(card_box, "scale:x", 0.05, 0.09)
+			tw.tween_callback(func():
+				if is_instance_valid(back_btn):
+					back_btn.visible = false
+				if is_instance_valid(cv):
+					cv.visible = true
+				if is_instance_valid(card_box):
+					card_box.self_modulate = vcol.lerp(Color.WHITE, 0.25)
+			)
+			tw.tween_property(card_box, "scale:x", 1.0, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+		back_btn.pressed.connect(flip_fn)
+		_pack_card_flip_fns.append(flip_fn)
 
 	var new_slots := int(res.get("new_slots", 0))
 	var amult := float(res.get("album_mult", 1.0))
-	_pack_summary_lbl.text = "+%d neue Album-Varianten freigeschaltet!  |  Permanenter Album-Bonus: x%.2f  (Geöffnet: %d)" % [new_slots, amult, GameState.total_packs_opened]
+	var pack_val := float(res.get("total_value", 0.0))
+	_pack_summary_lbl.text = "Pack-Wert: %.1f EUR  |  +%d neue Album-Varianten  |  Album-Bonus: x%.2f  (Geoeffnet: %d)" % [pack_val, new_slots, amult, GameState.total_packs_opened]
 	_pack_again_btn.visible = GameState.held_type == GameState.ItemType.BOOSTER_PACK and GameState.held_count > 0
 	_pack_again_btn.text = "Nächstes Pack (%d)" % GameState.held_count
 
@@ -2484,13 +2651,20 @@ func _refresh_catalog() -> void:
 	if _catalog_new_mythic_btn != null:
 		_catalog_new_mythic_btn.disabled = not GameState.unlock_mythic
 		_catalog_new_mythic_btn.text = "+ Mythic (6.0x)" if GameState.unlock_mythic else "Mythic (500 €)"
+	if _catalog_mix_btn != null:
+		var dis_mix := GameState.card_designs.size() < 2
+		_catalog_mix_btn.disabled = dis_mix
+		if dis_mix:
+			_catalog_mix_btn.text = "Bogen-Mix: Erstelle >= 2 Motive"
+		else:
+			_catalog_mix_btn.text = "Bogen-Mix (mehrere Motive/Bogen): %s" % ("AN" if GameState.sheet_mix_mode else "AUS")
 	if _catalog_rotate_btn != null:
 		var dis := GameState.card_designs.size() < 2
 		_catalog_rotate_btn.disabled = dis
 		if dis:
-			_catalog_rotate_btn.text = "Set-Rotation: Erstelle >= 2 Karten"
+			_catalog_rotate_btn.text = "Set-Rotation: >= 2 Karten"
 		else:
-			_catalog_rotate_btn.text = "Set-Rotation (alle Motive automatisch wechseln): %s" % ("AN" if GameState.auto_rotate_cards else "AUS")
+			_catalog_rotate_btn.text = "Auto-Rotation: %s" % ("AN" if GameState.auto_rotate_cards else "AUS")
 
 	for child in _catalog_list.get_children():
 		child.queue_free()
@@ -2523,8 +2697,11 @@ func _refresh_catalog() -> void:
 		info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hbox.add_child(info_vbox)
 
+		var el_str := str(d.get("element", "Feuer"))
+		var atk_val := int(d.get("atk", 30))
+		var hp_val := int(d.get("hp", 50))
 		var title_lbl := Label.new()
-		title_lbl.text = "%s [%s]%s" % [cname, rarity, " * AKTIV" if is_active else ""]
+		title_lbl.text = "%s [%s | %s]%s" % [cname, el_str, rarity, " * AKTIV" if is_active else ""]
 		title_lbl.add_theme_font_size_override("font_size", 15)
 		if is_active:
 			title_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_INK)
@@ -2547,7 +2724,7 @@ func _refresh_catalog() -> void:
 			"+" if bool(b.get("jackpot", false)) else "-",
 			"+" if bool(b.get("graded", false)) else "-",
 		]
-		stats_lbl.text = "Gedruckt: %d | Fehl: %d | Wert: %.1f EUR | %s" % [printed, misprints, val, badges]
+		stats_lbl.text = "ATK %d / HP %d | Gedruckt: %d | Wert: %.1f EUR | %s" % [atk_val, hp_val, printed, val, badges]
 		stats_lbl.theme_type_variation = &"MonoTelemetry"
 		stats_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_INK_MUTED if is_active else TCGFactoryTheme.COL_CARDSTOCK_ALT)
 		info_vbox.add_child(stats_lbl)

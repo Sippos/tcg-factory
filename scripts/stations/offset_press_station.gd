@@ -127,13 +127,15 @@ func _process(delta: float) -> void:
 		if _auto_timer >= 1.1:
 			_auto_timer = 0.0
 			input_buffer -= 1
-			var cid := GameState.advance_print_card_rotation()
+			var sheet_cids := GameState.generate_sheet_card_ids()
+			var cid := int(sheet_cids[0]) if not sheet_cids.is_empty() else GameState.advance_print_card_rotation()
 			var q := 1.0 + get_intern_quality_bonus()
 			var mal_chance := GameState.get_malfunction_chance() * 0.75 * (1.0 - get_intern_jam_resist())
 			if randf() < mal_chance:
 				q = 0.65
-			output_buffer.append({"quality": q, "card_id": cid})
-			GameState.record_cards_printed(cid, GameState.get_cards_per_sheet(), q < 0.9)
+			output_buffer.append({"quality": q, "card_id": cid, "card_ids": sheet_cids})
+			for scid in sheet_cids:
+				GameState.record_cards_printed(int(scid), 1, q < 0.9)
 			_auto_cycles += 1
 			if _auto_cycles >= 12 and randf() < mal_chance:
 				is_jammed = true
@@ -184,7 +186,7 @@ func on_interact(_player_ref) -> void:
 		var taken := 0
 		while output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
 			var item: Dictionary = output_buffer.pop_front()
-			GameState.add_held(GameState.ItemType.UNCUT_SHEET, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)))
+			GameState.add_held(GameState.ItemType.UNCUT_SHEET, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)), 0.0, {}, item.get("card_ids", []))
 			taken += 1
 		if taken > 0:
 			GameState.play_pickup_sfx()
@@ -218,5 +220,5 @@ func conveyor_try_take() -> Dictionary:
 		var item: Dictionary = output_buffer.pop_front()
 		_sync_stacks()
 		_update_status_label()
-		return {"ok": true, "quality": float(item.get("quality", 1.0)), "card_id": int(item.get("card_id", GameState.active_card_id)), "item_type": GameState.ItemType.UNCUT_SHEET}
+		return {"ok": true, "quality": float(item.get("quality", 1.0)), "card_id": int(item.get("card_id", GameState.active_card_id)), "card_ids": item.get("card_ids", []), "item_type": GameState.ItemType.UNCUT_SHEET}
 	return {"ok": false}

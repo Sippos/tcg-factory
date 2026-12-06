@@ -121,7 +121,9 @@ func conveyor_receive_item(data: Dictionary) -> void:
 		"item_type": int(data.get("item_type", GameState.ItemType.FINISHED_CARD)),
 		"quality": float(data.get("quality", 1.0)),
 		"card_id": int(data.get("card_id", GameState.active_card_id)),
+		"card_ids": data.get("card_ids", []),
 		"booster_value": float(data.get("booster_value", 0.0)),
+		"pack_cards": data.get("pack_cards", []),
 		"cut_info": data.get("cut_info", {}),
 	})
 	_refresh_visuals()
@@ -137,7 +139,9 @@ func conveyor_try_take() -> Dictionary:
 		"item_type": int(it.get("item_type", GameState.ItemType.FINISHED_CARD)),
 		"quality": float(it.get("quality", 1.0)),
 		"card_id": int(it.get("card_id", GameState.active_card_id)),
+		"card_ids": it.get("card_ids", []),
 		"booster_value": float(it.get("booster_value", 0.0)),
+		"pack_cards": it.get("pack_cards", []),
 		"cut_info": it.get("cut_info", {}),
 	}
 

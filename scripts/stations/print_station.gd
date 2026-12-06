@@ -126,8 +126,13 @@ func _sync_stacks() -> void:
 		m.visible = i < output_buffer.size()
 		m.scale = Vector3(s, 1.0, s)
 		if m.visible:
-			var cid := int(output_buffer[i].get("card_id", GameState.active_card_id))
-			GameState.apply_printed_top(m, GameState.get_sheet_texture_for(cid))
+			var item := output_buffer[i]
+			var cids: Array = item.get("card_ids", [])
+			if cids.is_empty():
+				var cid := int(item.get("card_id", GameState.active_card_id))
+				GameState.apply_printed_top(m, GameState.get_sheet_texture_for(cid))
+			else:
+				GameState.apply_printed_top(m, GameState.get_multi_sheet_texture(cids))
 	if sheet_visual != null:
 		sheet_visual.scale = Vector3(s, 1.0, s)
 
@@ -188,7 +193,10 @@ func _sync_press_plate_visual() -> void:
 		mat.roughness = 0.65
 		mat.metallic = 0.1
 		_plate_print_face.set_surface_override_material(0, mat)
-	mat.albedo_texture = GameState.get_sheet_texture_for(GameState.active_card_id)
+	if GameState.sheet_mix_mode and GameState.card_designs.size() >= 2:
+		mat.albedo_texture = GameState.get_multi_sheet_texture(GameState.generate_sheet_card_ids())
+	else:
+		mat.albedo_texture = GameState.get_sheet_texture_for(GameState.active_card_id)
 	if _has_sheet_on_bed and _phase == 0:
 		var dry_plate := Color(0.42, 0.43, 0.46)
 		mat.albedo_color = dry_plate.lerp(Color.WHITE, _ink_progress)
@@ -298,7 +306,8 @@ func _pickup_output_sheets() -> void:
 	var taken := 0
 	while output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
 		var item: Dictionary = output_buffer.pop_front()
-		GameState.add_held(GameState.ItemType.UNCUT_SHEET, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)))
+		var cids: Array = item.get("card_ids", [])
+		GameState.add_held(GameState.ItemType.UNCUT_SHEET, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)), 0.0, {}, cids)
 		taken += 1
 	if taken > 0:
 		GameState.play_pickup_sfx()
@@ -467,13 +476,15 @@ func _process(delta: float) -> void:
 			if _auto_timer >= 1.2:
 				_auto_timer = 0.0
 				input_buffer -= 1
-				var cid := GameState.advance_print_card_rotation()
+				var sheet_cids := GameState.generate_sheet_card_ids()
+				var cid := int(sheet_cids[0]) if not sheet_cids.is_empty() else GameState.advance_print_card_rotation()
 				var q := 1.0 + get_intern_quality_bonus()
 				var mal_chance := GameState.get_malfunction_chance() * (1.0 - get_intern_jam_resist())
 				if randf() < mal_chance:
 					q = 0.55
-				output_buffer.append({"quality": q, "card_id": cid})
-				GameState.record_cards_printed(cid, GameState.get_cards_per_sheet(), q < 0.9)
+				output_buffer.append({"quality": q, "card_id": cid, "card_ids": sheet_cids})
+				for scid in sheet_cids:
+					GameState.record_cards_printed(int(scid), 1, q < 0.9)
 				_auto_cycles += 1
 				if _auto_cycles >= 8 and randf() < mal_chance:
 					is_jammed = true
@@ -507,15 +518,17 @@ func _complete_print() -> void:
 	GameState.play_print_sfx()
 	GameState.play_success_sfx()
 	pulse_feedback(Color(0.3, 1.0, 0.5))
-	var cid := GameState.active_card_id
+	var sheet_cids := GameState.generate_sheet_card_ids()
+	var cid := int(sheet_cids[0]) if not sheet_cids.is_empty() else GameState.active_card_id
 	if sheet_visual != null:
 		sheet_visual.visible = true
-		GameState.apply_printed_top(sheet_visual, GameState.get_sheet_texture_for(cid))
+		GameState.apply_printed_top(sheet_visual, GameState.get_multi_sheet_texture(sheet_cids))
 	var quality := clampf(0.75 + _ink_progress * 0.25, 0.75, 1.0)
 	_has_sheet_on_bed = false
 	# Sheet moves to the table output stack!
-	output_buffer.append({"quality": quality, "card_id": cid})
-	GameState.record_cards_printed(cid, GameState.get_cards_per_sheet(), quality < 0.9)
+	output_buffer.append({"quality": quality, "card_id": cid, "card_ids": sheet_cids})
+	for scid in sheet_cids:
+		GameState.record_cards_printed(int(scid), 1, quality < 0.9)
 	_sync_stacks()
 	GameState.state_changed.emit()
 	GameState.action_feedback.emit("Druckbogen fertig! Liegt im Stapel rechts (%d bereit)" % output_buffer.size(), Color(0.35, 1.0, 0.55), true)
@@ -640,5 +653,6 @@ func conveyor_try_take() -> Dictionary:
 		"ok": true,
 		"quality": float(item.get("quality", 1.0)),
 		"card_id": int(item.get("card_id", GameState.active_card_id)),
+		"card_ids": item.get("card_ids", []),
 		"item_type": GameState.ItemType.UNCUT_SHEET,
 	}

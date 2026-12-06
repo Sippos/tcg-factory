@@ -147,7 +147,7 @@ func on_interact_secondary(_player_ref) -> void:
 		var taken := 0
 		while output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.BOOSTER_PACK, 1):
 			var p: Dictionary = output_buffer.pop_front()
-			GameState.add_held(GameState.ItemType.BOOSTER_PACK, 1, 1.0, -1, float(p.get("booster_value", 25.0)))
+			GameState.add_held(GameState.ItemType.BOOSTER_PACK, 1, 1.0, -1, float(p.get("booster_value", 25.0)), {}, [], p.get("pack_cards", []))
 			taken += 1
 		if taken > 0:
 			GameState.play_pickup_sfx()
@@ -193,7 +193,7 @@ func on_interact(_player_ref) -> void:
 		var taken := 0
 		while output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.BOOSTER_PACK, 1):
 			var p: Dictionary = output_buffer.pop_front()
-			GameState.add_held(GameState.ItemType.BOOSTER_PACK, 1, 1.0, -1, float(p.get("booster_value", 25.0)))
+			GameState.add_held(GameState.ItemType.BOOSTER_PACK, 1, 1.0, -1, float(p.get("booster_value", 25.0)), {}, [], p.get("pack_cards", []))
 			taken += 1
 		if taken > 0:
 			GameState.play_pickup_sfx()
@@ -209,6 +209,7 @@ func on_interact(_player_ref) -> void:
 func _pack_five_cards() -> Dictionary:
 	var ids: Array[int] = []
 	var qs: Array[float] = []
+	var pack_cards: Array[Dictionary] = []
 	var unique := {}
 	for i in range(4):
 		var item: Dictionary = common_buffer.pop_front()
@@ -217,14 +218,24 @@ func _pack_five_cards() -> Dictionary:
 		ids.append(cid)
 		qs.append(q)
 		unique[cid] = true
+		pack_cards.append({
+			"card_id": cid,
+			"quality": q,
+			"variant": GameState.resolve_card_variant(cid, q, false),
+		})
 	var r_item: Dictionary = rare_buffer.pop_front()
 	var r_cid := int(r_item.get("card_id", 1))
 	var r_q := float(r_item.get("quality", 1.5))
 	ids.append(r_cid)
 	qs.append(r_q)
 	unique[r_cid] = true
+	pack_cards.append({
+		"card_id": r_cid,
+		"quality": r_q,
+		"variant": GameState.resolve_card_variant(r_cid, r_q, true),
+	})
 	var val := GameState.get_booster_sell_value(ids, qs)
-	var pack := {"booster_value": val, "unique": unique.size()}
+	var pack := {"booster_value": val, "unique": unique.size(), "pack_cards": pack_cards}
 	output_buffer.append(pack)
 	_sync_stacks()
 	_update_status_label()
@@ -292,4 +303,5 @@ func conveyor_try_take() -> Dictionary:
 		"quality": 1.0,
 		"item_type": GameState.ItemType.BOOSTER_PACK,
 		"booster_value": float(pack.get("booster_value", 25.0)),
+		"pack_cards": pack.get("pack_cards", []),
 	}

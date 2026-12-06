@@ -218,13 +218,19 @@ func _sample_path(t: float) -> Vector3:
 	return _end_pos
 
 
-func _create_packet_mesh(p_item_type: int = -1, p_card_id: int = -1) -> MeshInstance3D:
+func _create_packet_mesh(p_item_type: int = -1, p_card_id: int = -1, p_card_ids: Array = []) -> MeshInstance3D:
 	var t := p_item_type if p_item_type >= 0 else item_type
 	var cid := p_card_id if p_card_id >= 0 else GameState.active_card_id
 	var m := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = GameState.get_item_size(t)
-	var tex := GameState.get_item_texture(t, cid, 0)
+	var tex: Texture2D
+	if t == GameState.ItemType.UNCUT_SHEET and not p_card_ids.is_empty():
+		tex = GameState.get_multi_sheet_texture(p_card_ids)
+	elif t == GameState.ItemType.CARD_STRIP and not p_card_ids.is_empty():
+		tex = GameState.get_multi_strip_texture(p_card_ids)
+	else:
+		tex = GameState.get_item_texture(t, cid, 0)
 	m.mesh = box
 	GameState.apply_printed_top(m, tex)
 	add_child(m)
@@ -258,7 +264,8 @@ func _process(delta: float) -> void:
 				_spawn_timer = 0.0
 				var pkt_type := int(res.get("item_type", item_type))
 				var pkt_cid := int(res.get("card_id", GameState.active_card_id))
-				var pkt_mesh := _create_packet_mesh(pkt_type, pkt_cid)
+				var pkt_cids: Array = res.get("card_ids", [])
+				var pkt_mesh := _create_packet_mesh(pkt_type, pkt_cid, pkt_cids)
 				pkt_mesh.global_position = _start_pos + Vector3(0.0, 0.035, 0.0)
 				_packets.append({
 					"mesh": pkt_mesh,
@@ -266,7 +273,9 @@ func _process(delta: float) -> void:
 					"item_type": pkt_type,
 					"quality": float(res.get("quality", 1.0)),
 					"card_id": pkt_cid,
+					"card_ids": pkt_cids,
 					"booster_value": float(res.get("booster_value", 0.0)),
+					"pack_cards": res.get("pack_cards", []),
 					"cut_info": res.get("cut_info", {}),
 				})
 
@@ -282,7 +291,9 @@ func _process(delta: float) -> void:
 			var pkt_data := {
 				"quality": float(pkt["quality"]),
 				"card_id": int(pkt["card_id"]),
+				"card_ids": pkt.get("card_ids", []),
 				"booster_value": float(pkt["booster_value"]),
+				"pack_cards": pkt.get("pack_cards", []),
 				"item_type": pkt_type,
 				"cut_info": pkt.get("cut_info", {}),
 			}

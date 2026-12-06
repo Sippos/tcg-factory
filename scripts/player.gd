@@ -1265,9 +1265,16 @@ func _update_held_visual() -> void:
 		if m.mesh is BoxMesh:
 			(m.mesh as BoxMesh).size = item_size
 		var cid: int = int(GameState.held_card_ids[i]) if i < GameState.held_card_ids.size() else GameState.held_card_id
+		var cids: Array = GameState.held_card_slots[i] if i < GameState.held_card_slots.size() else []
 		var q: float = float(GameState.held_qualities[i]) if i < GameState.held_qualities.size() else GameState.held_quality
 		var cinfo: Dictionary = GameState.held_cut_infos[i] if i < GameState.held_cut_infos.size() else {}
-		var tex := GameState.get_item_texture(GameState.held_type, cid, i % 2, q, cinfo)
+		var tex: Texture2D
+		if GameState.held_type == GameState.ItemType.UNCUT_SHEET and not cids.is_empty():
+			tex = GameState.get_multi_sheet_texture(cids)
+		elif GameState.held_type == GameState.ItemType.CARD_STRIP and not cids.is_empty():
+			tex = GameState.get_multi_strip_texture(cids, q, cinfo)
+		else:
+			tex = GameState.get_item_texture(GameState.held_type, cid, i % 2, q, cinfo)
 		GameState.apply_printed_top(m, tex)
 		var skew := float(cinfo.get("skew_deg", 0.0))
 		if absf(skew) < 0.5 and q < 0.9:

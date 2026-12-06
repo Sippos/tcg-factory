@@ -95,7 +95,11 @@ var held_card_ids: Array[int] = []
 var held_qualities: Array[float] = []
 var held_cut_infos: Array[Dictionary] = []
 var held_booster_values: Array[float] = []
+var held_card_slots: Array[Array] = []
+var held_pack_cards: Array[Array] = []
 var _miscut_tex_cache: Dictionary = {}
+var _multi_sheet_tex_cache: Dictionary = {}
+var _multi_strip_tex_cache: Dictionary = {}
 
 var carry_tier: int = 1
 var card_value_level: int = 1
@@ -190,8 +194,25 @@ var playtime_seconds: float = 0.0
 var card_designs: Array[Dictionary] = []
 var active_card_id: int = 1
 var auto_rotate_cards: bool = false
+var sheet_mix_mode: bool = true
 var _next_card_id: int = 2
 var _rotate_index: int = 0
+var _sheet_mix_cursor: int = 0
+
+const CARD_ELEMENTS := ["Feuer", "Wasser", "Blitz", "Natur", "Schatten", "Cyber", "Licht"]
+const ELEMENT_COLORS := {
+	"Feuer": Color(0.84, 0.24, 0.16),
+	"Wasser": Color(0.16, 0.48, 0.86),
+	"Blitz": Color(0.88, 0.68, 0.12),
+	"Natur": Color(0.18, 0.64, 0.32),
+	"Schatten": Color(0.42, 0.20, 0.64),
+	"Cyber": Color(0.10, 0.68, 0.78),
+	"Licht": Color(0.86, 0.72, 0.28),
+}
+const CARD_SUBTITLES := [
+	"Flammenbiss", "Hyper-Strahl", "Schattenhieb", "Donnerknall", "Kristall-Schild",
+	"Turbo-Biss", "Chaos-Nova", "Pixel-Sturm", "Mega-Konter", "Holo-Impuls",
+]
 
 var motif_image: Image
 var motif_texture: ImageTexture
@@ -318,15 +339,51 @@ func _generate_random_pixel_art() -> Image:
 	return img
 
 
-func _make_card_design(id: int, card_name: String, rarity: String, img: Image) -> Dictionary:
+func _pick_element_for_art(img: Image) -> String:
+	var accent := _detect_accent_color(img)
+	var best_el := "Feuer"
+	var best_dist := 999.0
+	for el in CARD_ELEMENTS:
+		var ec: Color = ELEMENT_COLORS.get(el, Color.WHITE)
+		var d := Vector3(accent.r - ec.r, accent.g - ec.g, accent.b - ec.b).length()
+		if d < best_dist:
+			best_dist = d
+			best_el = el
+	return best_el
+
+
+func _roll_card_stats(rarity: String) -> Dictionary:
+	match rarity:
+		"Mythic":
+			return {"atk": randi_range(135, 195), "hp": randi_range(180, 250)}
+		"Legendary":
+			return {"atk": randi_range(85, 125), "hp": randi_range(115, 165)}
+		"Rare":
+			return {"atk": randi_range(50, 85), "hp": randi_range(75, 115)}
+		_:
+			return {"atk": randi_range(20, 50), "hp": randi_range(40, 75)}
+
+
+func _make_card_design(id: int, card_name: String, rarity: String, img: Image, element: String = "", subtitle: String = "", atk: int = -1, hp: int = -1) -> Dictionary:
+	var final_el := element if element in CARD_ELEMENTS else _pick_element_for_art(img)
+	var stats := _roll_card_stats(rarity)
+	var final_atk := atk if atk > 0 else int(stats["atk"])
+	var final_hp := hp if hp > 0 else int(stats["hp"])
+	var final_sub := subtitle.strip_edges()
+	if final_sub.is_empty():
+		final_sub = "%s %d" % [CARD_SUBTITLES[id % CARD_SUBTITLES.size()], final_atk]
 	var tex := ImageTexture.create_from_image(img)
-	var c_img := _build_single_card_image_for(img, rarity)
+	var c_img := _build_single_card_image_for(img, rarity, final_el)
 	var c_tex := ImageTexture.create_from_image(c_img)
 	var pack := _build_sheet_and_strip_images(c_img, c_img, c_img, c_img)
 	return {
 		"id": id,
 		"name": card_name,
 		"rarity": rarity,
+		"element": final_el,
+		"subtitle": final_sub,
+		"atk": final_atk,
+		"hp": final_hp,
 		"image": img,
 		"texture": tex,
 		"card_texture": c_tex,
@@ -367,7 +424,7 @@ func select_active_card(card_id: int) -> void:
 	catalog_updated.emit()
 
 
-func create_card_design(card_name: String = "", rarity: String = "Common", randomize_art: bool = true) -> int:
+func create_card_design(card_name: String = "", rarity: String = "Common", randomize_art: bool = true, element: String = "", subtitle: String = "") -> int:
 	if rarity == "Rare" and not unlock_rare:
 		rarity = "Common"
 	if rarity == "Legendary" and not unlock_legendary:
@@ -387,13 +444,42 @@ func create_card_design(card_name: String = "", rarity: String = "Common", rando
 	else:
 		img = Image.create(16, 16, false, Image.FORMAT_RGBA8)
 		img.fill(Color(0.96, 0.94, 0.88))
-	var d := _make_card_design(id, final_name, rarity, img)
+	var d := _make_card_design(id, final_name, rarity, img, element, subtitle)
 	card_designs.append(d)
+	_clear_multi_tex_cache()
 	select_active_card(id)
 	add_hype(0.05)
 	_advance_order_progress("design", 1)
 	catalog_updated.emit()
 	return id
+
+
+func update_card_design(card_id: int, card_name: String = "", element: String = "", subtitle: String = "") -> void:
+	for d in card_designs:
+		if int(d["id"]) == card_id:
+			var clean_name := card_name.strip_edges()
+			if not clean_name.is_empty():
+				d["name"] = clean_name
+			if element in CARD_ELEMENTS:
+				d["element"] = element
+			var clean_sub := subtitle.strip_edges()
+			if not clean_sub.is_empty():
+				d["subtitle"] = clean_sub
+			var c_img := _build_single_card_image_for(d["image"], str(d.get("rarity", "Common")), str(d.get("element", "")))
+			(d["card_texture"] as ImageTexture).update(c_img)
+			var pack := _build_sheet_and_strip_images(c_img, c_img, c_img, c_img)
+			if d.has("strip_top_texture"):
+				(d["strip_top_texture"] as ImageTexture).update(pack["strip_top"])
+			if d.has("strip_bottom_texture"):
+				(d["strip_bottom_texture"] as ImageTexture).update(pack["strip_bottom"])
+			if d.has("sheet_texture"):
+				(d["sheet_texture"] as ImageTexture).update(pack["sheet"])
+			_clear_multi_tex_cache()
+			if card_id == active_card_id:
+				_sync_motif_texture()
+			else:
+				catalog_updated.emit()
+			return
 
 
 func set_card_rarity(card_id: int, rarity: String) -> void:
@@ -406,7 +492,7 @@ func set_card_rarity(card_id: int, rarity: String) -> void:
 	for d in card_designs:
 		if int(d["id"]) == card_id:
 			d["rarity"] = rarity
-			var c_img := _build_single_card_image_for(d["image"], rarity)
+			var c_img := _build_single_card_image_for(d["image"], rarity, str(d.get("element", "")))
 			(d["card_texture"] as ImageTexture).update(c_img)
 			var pack := _build_sheet_and_strip_images(c_img, c_img, c_img, c_img)
 			if d.has("strip_top_texture"):
@@ -415,6 +501,7 @@ func set_card_rarity(card_id: int, rarity: String) -> void:
 				(d["strip_bottom_texture"] as ImageTexture).update(pack["strip_bottom"])
 			if d.has("sheet_texture"):
 				(d["sheet_texture"] as ImageTexture).update(pack["sheet"])
+			_clear_multi_tex_cache()
 			if card_id == active_card_id:
 				_sync_motif_texture()
 			catalog_updated.emit()
@@ -549,16 +636,44 @@ func clear_motif() -> void:
 	_sync_motif_texture()
 
 
+func _clear_multi_tex_cache() -> void:
+	_multi_sheet_tex_cache.clear()
+	_multi_strip_tex_cache.clear()
+
+
+func generate_sheet_card_ids(force_card_id: int = -1) -> Array[int]:
+	var total := get_cards_per_sheet()
+	var out: Array[int] = []
+	if force_card_id > 0:
+		for _i in range(total):
+			out.append(force_card_id)
+		return out
+	if not sheet_mix_mode or card_designs.size() <= 1:
+		var cid := active_card_id
+		for _i in range(total):
+			out.append(cid)
+		return out
+	# Multi-design sheet: distribute distinct card designs across the sheet slots!
+	var n := card_designs.size()
+	var start := _sheet_mix_cursor % n
+	_sheet_mix_cursor = (_sheet_mix_cursor + 1) % n
+	for i in range(total):
+		var d := card_designs[(start + i) % n]
+		out.append(int(d["id"]))
+	return out
+
+
 func _sync_motif_texture() -> void:
 	if motif_texture == null:
 		motif_texture = ImageTexture.create_from_image(motif_image)
 	else:
 		motif_texture.update(motif_image)
+	_clear_multi_tex_cache()
 	var d := get_card_design(active_card_id)
 	if not d.is_empty():
 		(d["image"] as Image).blit_rect(motif_image, Rect2i(0, 0, 16, 16), Vector2i.ZERO)
 		(d["texture"] as ImageTexture).update(motif_image)
-		var c_img := _build_single_card_image_for(motif_image, str(d["rarity"]))
+		var c_img := _build_single_card_image_for(motif_image, str(d["rarity"]), str(d.get("element", "")))
 		(d["card_texture"] as ImageTexture).update(c_img)
 		var pack := _build_sheet_and_strip_images(c_img, c_img, c_img, c_img)
 		if d.has("strip_top_texture"):
@@ -660,27 +775,33 @@ static func apply_printed_top(mesh_node: MeshInstance3D, tex: Texture2D, paper_c
 	base_mat.roughness = 0.88
 
 
-func _build_single_card_image_for(art_img: Image, rarity: String = "Common") -> Image:
+func _build_single_card_image_for(art_img: Image, rarity: String = "Common", element: String = "") -> Image:
 	var w := 96
 	var h := 136
 	var card := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	var border: Color = RARITY_BORDER.get(rarity, Color(0.14, 0.14, 0.18))
 	var frame := Color(0.95, 0.92, 0.84)
-	if rarity == "Legendary":
+	if rarity == "Mythic":
+		frame = Color(0.18, 0.14, 0.24)
+	elif rarity == "Legendary":
 		frame = Color(0.98, 0.91, 0.68)
 	elif rarity == "Rare":
 		frame = Color(0.88, 0.93, 0.98)
-	var accent := _detect_accent_color(art_img)
-	var dark_bar := Color(0.24, 0.25, 0.30)
-	var light_bar := Color(0.62, 0.60, 0.54)
-	var gem_col := Color(0.98, 0.84, 0.24) if rarity == "Legendary" else (Color(0.28, 0.78, 1.0) if rarity == "Rare" else Color(0.76, 0.78, 0.82))
+	var accent: Color = ELEMENT_COLORS.get(element, _detect_accent_color(art_img))
+	var is_dark_card := (rarity == "Mythic")
+	var dark_bar := Color(0.86, 0.84, 0.92) if is_dark_card else Color(0.24, 0.25, 0.30)
+	var light_bar := Color(0.55, 0.50, 0.68) if is_dark_card else Color(0.62, 0.60, 0.54)
+	var gem_col := Color(0.96, 0.30, 0.90) if rarity == "Mythic" else (Color(0.98, 0.84, 0.24) if rarity == "Legendary" else (Color(0.28, 0.78, 1.0) if rarity == "Rare" else Color(0.76, 0.78, 0.82)))
 
 	# Outer border + subtle rounded corner cut
 	card.fill(border)
 	card.fill_rect(Rect2i(4, 4, w - 8, h - 8), frame)
-	# Subtle inner border
+	# Subtle inner border (double-trim for Rare/Legendary/Mythic)
 	card.fill_rect(Rect2i(6, 6, w - 12, 1), border.lightened(0.25))
 	card.fill_rect(Rect2i(6, h - 7, w - 12, 1), border.lightened(0.25))
+	if rarity in ["Rare", "Legendary", "Mythic"]:
+		card.fill_rect(Rect2i(6, 6, 1, h - 12), gem_col)
+		card.fill_rect(Rect2i(w - 7, 6, 1, h - 12), gem_col)
 
 	# Header bar (Name + Cost/Rarity gem)
 	card.fill_rect(Rect2i(8, 8, w - 16, 13), accent)
@@ -688,13 +809,13 @@ func _build_single_card_image_for(art_img: Image, rarity: String = "Common") -> 
 	# Card title bars
 	card.fill_rect(Rect2i(11, 12, 42, 4), Color(0.98, 0.98, 0.96))
 	card.fill_rect(Rect2i(11, 17, 26, 2), Color(0.88, 0.90, 0.94))
-	# Rarity / Cost badge top-right
+	# Element/Rarity badge top-right
 	card.fill_rect(Rect2i(w - 22, 10, 11, 9), border)
 	card.fill_rect(Rect2i(w - 20, 12, 7, 5), gem_col)
 
 	# Artwork frame (64x64 scaled 4x from 16x16)
 	card.fill_rect(Rect2i(12, 23, 72, 70), border)
-	card.fill_rect(Rect2i(14, 25, 68, 66), Color(0.98, 0.97, 0.93))
+	card.fill_rect(Rect2i(14, 25, 68, 66), Color(0.14, 0.12, 0.20) if is_dark_card else Color(0.98, 0.97, 0.93))
 	var scaled_art := art_img.duplicate()
 	scaled_art.resize(64, 64, Image.INTERPOLATE_NEAREST)
 	card.blend_rect(scaled_art, Rect2i(0, 0, 64, 64), Vector2i(16, 26))
@@ -704,7 +825,7 @@ func _build_single_card_image_for(art_img: Image, rarity: String = "Common") -> 
 	card.fill_rect(Rect2i(13, 98, 28, 2), Color(0.96, 0.95, 0.90))
 
 	# Rules / Attack box
-	card.fill_rect(Rect2i(10, 104, w - 20, 22), frame.darkened(0.06))
+	card.fill_rect(Rect2i(10, 104, w - 20, 22), frame.lightened(0.08) if is_dark_card else frame.darkened(0.06))
 	card.fill_rect(Rect2i(10, 104, w - 20, 1), border.lightened(0.2))
 	card.fill_rect(Rect2i(14, 108, 54, 3), dark_bar)
 	card.fill_rect(Rect2i(14, 113, 64, 2), light_bar)
@@ -728,7 +849,8 @@ func _build_single_card_image_for(art_img: Image, rarity: String = "Common") -> 
 func _build_single_card_image() -> Image:
 	var d := get_card_design(active_card_id)
 	var rarity := str(d.get("rarity", "Common"))
-	return _build_single_card_image_for(motif_image, rarity)
+	var element := str(d.get("element", ""))
+	return _build_single_card_image_for(motif_image, rarity, element)
 
 
 func get_item_size(item_type: ItemType) -> Vector3:
@@ -1074,9 +1196,142 @@ func _build_sheet_and_strip_images(c0: Image, c1: Image, c2: Image, c3: Image) -
 	}
 
 
+func _get_card_image_for_id(cid: int) -> Image:
+	var d := get_card_design(cid)
+	if d.is_empty():
+		return _build_single_card_image()
+	return _build_single_card_image_for(d["image"], str(d.get("rarity", "Common")), str(d.get("element", "")))
+
+
+func get_multi_sheet_texture(card_ids: Array) -> Texture2D:
+	if card_ids.is_empty():
+		return get_sheet_texture_for(active_card_id)
+	var all_same := true
+	var first_id := int(card_ids[0])
+	for cid in card_ids:
+		if int(cid) != first_id:
+			all_same = false
+			break
+	if all_same:
+		return get_sheet_texture_for(first_id)
+	var sig := "%d_%s" % [sheet_size_level, ",".join(card_ids.map(func(x): return str(x)))]
+	if _multi_sheet_tex_cache.has(sig):
+		return _multi_sheet_tex_cache[sig]
+	var grid := get_sheet_grid()
+	var paper_bg := Color(0.93, 0.91, 0.85)
+	var cut_dark := Color(0.28, 0.32, 0.38)
+	var trim_mark := Color(0.72, 0.70, 0.64)
+	var sheet_img: Image
+	if grid <= 2:
+		var c0 := _get_card_image_for_id(int(card_ids[0]))
+		var c1 := _get_card_image_for_id(int(card_ids[1 % card_ids.size()]))
+		var c2 := _get_card_image_for_id(int(card_ids[2 % card_ids.size()]))
+		var c3 := _get_card_image_for_id(int(card_ids[3 % card_ids.size()]))
+		var pack := _build_sheet_and_strip_images(c0, c1, c2, c3)
+		sheet_img = pack["sheet"]
+	else:
+		var sw := 300
+		var sh := 420
+		var margin := 8
+		var cell_w := int((sw - margin * 2) / grid)
+		var cell_h := int((sh - margin * 2) / grid)
+		var pad := 2 if grid <= 5 else 1
+		var card_w := maxi(8, cell_w - pad * 2)
+		var card_h := maxi(12, cell_h - pad * 2)
+		sheet_img = Image.create(sw, sh, false, Image.FORMAT_RGBA8)
+		sheet_img.fill(paper_bg)
+		var mini_cache: Dictionary = {}
+		for row in range(grid):
+			for col in range(grid):
+				var idx := (row * grid + col) % card_ids.size()
+				var cid := int(card_ids[idx])
+				if not mini_cache.has(cid):
+					var mc := _get_card_image_for_id(cid)
+					mc.resize(card_w, card_h, Image.INTERPOLATE_NEAREST)
+					mini_cache[cid] = mc
+				var px := margin + col * cell_w + pad
+				var py := margin + row * cell_h + pad
+				sheet_img.blit_rect(mini_cache[cid], Rect2i(0, 0, card_w, card_h), Vector2i(px, py))
+		for r in range(1, grid):
+			var ly := margin + r * cell_h
+			for x in range(margin, sw - margin):
+				if (x % 6) < 3:
+					sheet_img.fill_rect(Rect2i(x, ly, 1, 1), cut_dark)
+		for c in range(1, grid):
+			var lx := margin + c * cell_w
+			for y in range(margin, sh - margin):
+				if (y % 6) < 3:
+					sheet_img.fill_rect(Rect2i(lx, y, 1, 1), cut_dark)
+	var tex := ImageTexture.create_from_image(sheet_img)
+	_multi_sheet_tex_cache[sig] = tex
+	return tex
+
+
+func get_multi_strip_texture(card_ids: Array, quality: float = 1.0, cut_info: Dictionary = {}) -> Texture2D:
+	if card_ids.is_empty():
+		return get_miscut_strip_texture(active_card_id, 0, quality, cut_info)
+	var all_same := true
+	var first_id := int(card_ids[0])
+	for cid in card_ids:
+		if int(cid) != first_id:
+			all_same = false
+			break
+	if all_same:
+		return get_miscut_strip_texture(first_id, 0, quality, cut_info)
+	var norm := _normalize_cut_info(cut_info, quality, first_id)
+	var has_def := _has_cut_defects(norm, quality)
+	var sig := "%d_%s_%.2f_%.2f" % [sheet_size_level, ",".join(card_ids.map(func(x): return str(x))), float(norm["offset_y"]) if has_def else 0.0, float(norm["skew_deg"]) if has_def else 0.0]
+	if _multi_strip_tex_cache.has(sig):
+		return _multi_strip_tex_cache[sig]
+	var grid := get_sheet_grid()
+	var paper_bg := Color(0.93, 0.91, 0.85)
+	var cut_dark := Color(0.28, 0.32, 0.38)
+	var trim_mark := Color(0.72, 0.70, 0.64)
+	var strip_img: Image
+	if grid <= 2:
+		var c0 := _get_card_image_for_id(int(card_ids[0]))
+		var c1 := _get_card_image_for_id(int(card_ids[1 % card_ids.size()]))
+		strip_img = Image.create(208, 148, false, Image.FORMAT_RGBA8)
+		strip_img.fill(paper_bg)
+		strip_img.blit_rect(c0, Rect2i(0, 0, 96, 136), Vector2i(6, 6))
+		strip_img.blit_rect(c1, Rect2i(0, 0, 96, 136), Vector2i(106, 6))
+		strip_img.fill_rect(Rect2i(5, 5, 198, 1), trim_mark)
+		strip_img.fill_rect(Rect2i(5, 142, 198, 1), trim_mark)
+		strip_img.fill_rect(Rect2i(5, 5, 1, 138), trim_mark)
+		strip_img.fill_rect(Rect2i(202, 5, 1, 138), trim_mark)
+		for y in range(4, 144):
+			if (y % 8) < 4:
+				strip_img.fill_rect(Rect2i(103, y, 2, 1), cut_dark)
+	else:
+		var sw := 300
+		var margin := 8
+		var cell_w := int((sw - margin * 2) / grid)
+		var cell_h := int((420 - margin * 2) / grid)
+		var pad := 2 if grid <= 5 else 1
+		var card_w := maxi(8, cell_w - pad * 2)
+		var card_h := maxi(12, cell_h - pad * 2)
+		var strip_h := maxi(28, cell_h + 10)
+		strip_img = Image.create(sw, strip_h, false, Image.FORMAT_RGBA8)
+		strip_img.fill(paper_bg)
+		for col in range(grid):
+			var mc := _get_card_image_for_id(int(card_ids[col % card_ids.size()]))
+			mc.resize(card_w, card_h, Image.INTERPOLATE_NEAREST)
+			var px := margin + col * cell_w + pad
+			strip_img.blit_rect(mc, Rect2i(0, 0, card_w, card_h), Vector2i(px, 5))
+		for c in range(1, grid):
+			var lx := margin + c * cell_w
+			for y in range(3, strip_h - 3):
+				if (y % 6) < 3:
+					strip_img.fill_rect(Rect2i(lx, y, 1, 1), cut_dark)
+	var tex := ImageTexture.create_from_image(strip_img)
+	_multi_strip_tex_cache[sig] = tex
+	return tex
+
+
 func _rebuild_all_design_sheets() -> void:
+	_clear_multi_tex_cache()
 	for d in card_designs:
-		var c_img := _build_single_card_image_for(d["image"], str(d.get("rarity", "Common")))
+		var c_img := _build_single_card_image_for(d["image"], str(d.get("rarity", "Common")), str(d.get("element", "")))
 		var pack := _build_sheet_and_strip_images(c_img, c_img, c_img, c_img)
 		d["strip_top_texture"] = ImageTexture.create_from_image(pack["strip_top"])
 		d["strip_bottom_texture"] = ImageTexture.create_from_image(pack["strip_bottom"])
@@ -1086,8 +1341,8 @@ func _rebuild_all_design_sheets() -> void:
 	catalog_updated.emit()
 
 
-func build_card_preview_image(art_img: Image, rarity: String = "Common") -> Image:
-	return _build_single_card_image_for(art_img, rarity)
+func build_card_preview_image(art_img: Image, rarity: String = "Common", element: String = "") -> Image:
+	return _build_single_card_image_for(art_img, rarity, element)
 
 
 func _rebuild_card_textures() -> void:
@@ -1160,10 +1415,12 @@ func can_pickup(item_type: ItemType, amount: int = 1) -> bool:
 	return false
 
 
-func add_held(item_type: ItemType, amount: int = 1, quality: float = 1.0, card_id: int = -1, booster_val: float = 0.0, cut_info: Dictionary = {}) -> bool:
+func add_held(item_type: ItemType, amount: int = 1, quality: float = 1.0, card_id: int = -1, booster_val: float = 0.0, cut_info: Dictionary = {}, card_ids: Array = [], pack_cards: Array = []) -> bool:
 	if not can_pickup(item_type, amount):
 		return false
 	var cid := active_card_id if card_id <= 0 else card_id
+	var slots_copy: Array = card_ids.duplicate() if not card_ids.is_empty() else [cid]
+	var pack_copy: Array = pack_cards.duplicate(true)
 	if held_type == ItemType.NONE:
 		held_type = item_type
 		held_count = 0
@@ -1172,12 +1429,16 @@ func add_held(item_type: ItemType, amount: int = 1, quality: float = 1.0, card_i
 		held_qualities.clear()
 		held_cut_infos.clear()
 		held_booster_values.clear()
+		held_card_slots.clear()
+		held_pack_cards.clear()
 	for i in range(amount):
 		held_card_ids.append(cid)
 		held_qualities.append(quality)
 		held_cut_infos.append(cut_info.duplicate(true))
+		held_card_slots.append(slots_copy.duplicate())
 		if item_type == ItemType.BOOSTER_PACK:
 			held_booster_values.append(booster_val)
+			held_pack_cards.append(pack_copy.duplicate(true))
 	held_count = held_card_ids.size()
 	var sum_q := 0.0
 	for q in held_qualities:
@@ -1195,16 +1456,23 @@ func consume_held(item_type: ItemType, amount: int = 1) -> Dictionary:
 	var out_qs: Array[float] = []
 	var out_cuts: Array[Dictionary] = []
 	var out_bvals: Array[float] = []
+	var out_slots: Array[Array] = []
+	var out_packs: Array[Array] = []
 	for i in range(amount):
 		var q: float = float(held_qualities.pop_front()) if held_qualities.size() > 0 else held_quality
 		var cid: int = int(held_card_ids.pop_front()) if held_card_ids.size() > 0 else active_card_id
 		var cinfo: Dictionary = held_cut_infos.pop_front() if held_cut_infos.size() > 0 else {}
+		var slots: Array = held_card_slots.pop_front() if held_card_slots.size() > 0 else [cid]
 		sum_q += q
 		out_ids.append(cid)
 		out_qs.append(q)
 		out_cuts.append(cinfo)
-		if item_type == ItemType.BOOSTER_PACK and held_booster_values.size() > 0:
-			out_bvals.append(held_booster_values.pop_front())
+		out_slots.append(slots)
+		if item_type == ItemType.BOOSTER_PACK:
+			if held_booster_values.size() > 0:
+				out_bvals.append(held_booster_values.pop_front())
+			if held_pack_cards.size() > 0:
+				out_packs.append(held_pack_cards.pop_front())
 	held_count = held_card_ids.size()
 	if held_count <= 0:
 		held_count = 0
@@ -1214,6 +1482,8 @@ func consume_held(item_type: ItemType, amount: int = 1) -> Dictionary:
 		held_qualities.clear()
 		held_cut_infos.clear()
 		held_booster_values.clear()
+		held_card_slots.clear()
+		held_pack_cards.clear()
 	else:
 		var rem_q := 0.0
 		for q in held_qualities:
@@ -1225,10 +1495,14 @@ func consume_held(item_type: ItemType, amount: int = 1) -> Dictionary:
 		"quality": sum_q / float(maxi(1, amount)),
 		"card_id": out_ids[0] if out_ids.size() > 0 else active_card_id,
 		"card_ids": out_ids,
+		"card_slots": out_slots,
+		"slot_card_ids": out_slots[0] if out_slots.size() > 0 else [active_card_id],
 		"qualities": out_qs,
 		"cut_infos": out_cuts,
 		"cut_info": out_cuts[0] if out_cuts.size() > 0 else {},
 		"booster_values": out_bvals,
+		"pack_cards": out_packs[0] if out_packs.size() > 0 else [],
+		"pack_cards_list": out_packs,
 	}
 
 
@@ -1510,44 +1784,70 @@ func refill_jumbo_roll(world_pos: Vector3) -> void:
 	state_changed.emit()
 
 
+func resolve_card_variant(card_id: int, quality: float, is_chase: bool = false) -> String:
+	if quality < 0.90:
+		return "misprint"
+	if quality >= 1.85:
+		return "graded"
+	if is_chase and randf() < (0.18 if booster_foil else 0.08):
+		return "jackpot"
+	if quality >= 1.45 or is_card_holo_or_rare(card_id, quality):
+		return "holo"
+	return "normal"
+
+
 func open_held_booster_pack() -> Dictionary:
 	var res := consume_held(ItemType.BOOSTER_PACK, 1)
 	if not res.ok:
 		return {"ok": false}
 	total_packs_opened += 1
 	add_hype(0.05)
+	var pack_cards: Array = res.get("pack_cards", [])
 	var pulls: Array[Dictionary] = []
 	var new_slots := 0
+	var total_val := 0.0
 	for i in range(5):
 		var is_chase := (i == 4)
-		var cid := _pick_pack_card_id(is_chase)
-		var d := get_card_design(cid)
+		var cid := 1
+		var q := 1.0
 		var variant := "normal"
-		if is_chase:
-			var r := randf()
-			if r < 0.14:
-				variant = "jackpot"
-			elif r < 0.42:
-				variant = "graded"
-			else:
-				variant = "holo"
+		if i < pack_cards.size() and typeof(pack_cards[i]) == TYPE_DICTIONARY:
+			var pc: Dictionary = pack_cards[i]
+			cid = int(pc.get("card_id", active_card_id))
+			q = float(pc.get("quality", 1.0))
+			variant = str(pc.get("variant", resolve_card_variant(cid, q, is_chase)))
 		else:
-			var r2 := randf()
-			if r2 < 0.14:
-				variant = "holo"
-			elif r2 < 0.26:
-				variant = "misprint"
+			cid = _pick_pack_card_id(is_chase)
+			q = 1.55 if is_chase else 1.0
+			if is_chase:
+				var r := randf()
+				variant = "jackpot" if r < 0.14 else ("graded" if r < 0.42 else "holo")
+			else:
+				var r2 := randf()
+				variant = "holo" if r2 < 0.14 else ("misprint" if r2 < 0.26 else "normal")
+		var d := get_card_design(cid)
 		var b: Dictionary = d.get("binder", {})
 		var was_unlocked := bool(b.get(variant, false))
 		mark_binder(cid, variant)
 		if not was_unlocked:
 			new_slots += 1
+		var card_val := get_card_sell_value(q, cid)
+		if variant == "jackpot":
+			card_val *= 2.0
+		total_val += card_val
 		pulls.append({
 			"card_id": cid,
 			"name": str(d.get("name", "Karte")),
 			"rarity": str(d.get("rarity", "Common")),
+			"element": str(d.get("element", "Feuer")),
+			"subtitle": str(d.get("subtitle", "")),
+			"atk": int(d.get("atk", 30)),
+			"hp": int(d.get("hp", 50)),
 			"variant": variant,
+			"quality": q,
+			"value": snappedf(card_val, 0.1),
 			"is_new": not was_unlocked,
+			"is_chase": is_chase,
 		})
 	play_sequence([523.25, 659.25, 783.99, 1046.50, 1318.51], 0.055, -8.0)
 	state_changed.emit()
@@ -1555,6 +1855,7 @@ func open_held_booster_pack() -> Dictionary:
 		"ok": true,
 		"pulls": pulls,
 		"new_slots": new_slots,
+		"total_value": snappedf(total_val, 0.1),
 		"album_mult": get_album_value_mult(),
 	}
 
@@ -2333,6 +2634,8 @@ func perform_prestige() -> void:
 	held_qualities.clear()
 	held_cut_infos.clear()
 	held_booster_values.clear()
+	held_card_slots.clear()
+	held_pack_cards.clear()
 	carry_tier = 1
 	card_value_level = 1
 	print_speed_level = 1
@@ -2936,6 +3239,10 @@ func export_state_dict() -> Dictionary:
 			"id": int(d["id"]),
 			"name": str(d["name"]),
 			"rarity": str(d["rarity"]),
+			"element": str(d.get("element", "Feuer")),
+			"subtitle": str(d.get("subtitle", "")),
+			"atk": int(d.get("atk", 30)),
+			"hp": int(d.get("hp", 50)),
 			"png_b64": png_b64,
 			"printed_count": int(d.get("printed_count", 0)),
 			"misprint_count": int(d.get("misprint_count", 0)),
@@ -3006,6 +3313,7 @@ func export_state_dict() -> Dictionary:
 		"conveyor_count": conveyor_count,
 		"active_card_id": active_card_id,
 		"auto_rotate_cards": auto_rotate_cards,
+		"sheet_mix_mode": sheet_mix_mode,
 		"next_card_id": _next_card_id,
 		"card_designs": designs_arr,
 		"layout": layout_data,
@@ -3129,6 +3437,7 @@ func import_state_dict(data: Dictionary, is_network_sync: bool = false) -> void:
 	booster_foil = bool(data.get("booster_foil", false))
 	conveyor_count = int(data.get("conveyor_count", 0))
 	auto_rotate_cards = bool(data.get("auto_rotate_cards", false))
+	sheet_mix_mode = bool(data.get("sheet_mix_mode", true))
 	_next_card_id = int(data.get("next_card_id", 2))
 
 	var designs_raw = data.get("card_designs", [])
@@ -3145,7 +3454,16 @@ func import_state_dict(data: Dictionary, is_network_sync: bool = false) -> void:
 				var raw := Marshalls.base64_to_raw(b64)
 				if raw.size() > 0:
 					img.load_png_from_buffer(raw)
-			var d := _make_card_design(int(ed.get("id", 1)), str(ed.get("name", "Karte")), str(ed.get("rarity", "Common")), img)
+			var d := _make_card_design(
+				int(ed.get("id", 1)),
+				str(ed.get("name", "Karte")),
+				str(ed.get("rarity", "Common")),
+				img,
+				str(ed.get("element", "")),
+				str(ed.get("subtitle", "")),
+				int(ed.get("atk", -1)),
+				int(ed.get("hp", -1))
+			)
 			d["printed_count"] = int(ed.get("printed_count", 0))
 			d["misprint_count"] = int(ed.get("misprint_count", 0))
 			d["sold_count"] = int(ed.get("sold_count", 0))
@@ -3263,6 +3581,8 @@ func reset_save() -> void:
 	held_qualities.clear()
 	held_cut_infos.clear()
 	held_booster_values.clear()
+	held_card_slots.clear()
+	held_pack_cards.clear()
 	card_designs.clear()
 	_next_card_id = 2
 	_init_motif()

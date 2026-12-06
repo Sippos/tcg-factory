@@ -146,15 +146,19 @@ func _process(delta: float) -> void:
 			var item: Dictionary = input_buffer.pop_front()
 			var q := float(item.get("quality", 1.0)) + get_intern_quality_bonus()
 			var cid := int(item.get("card_id", GameState.active_card_id))
+			var cids: Array = item.get("card_ids", [cid])
+			if cids.is_empty():
+				cids = [cid]
 			var is_sheet := bool(item.get("is_sheet", true))
 			var mal_chance := GameState.get_malfunction_chance() * 0.55 * (1.0 - get_intern_jam_resist())
 			if randf() < mal_chance:
 				q = minf(q, 0.68)
 			var cards_out := GameState.get_cards_per_sheet() if is_sheet else GameState.get_cards_per_strip()
-			for _k in range(cards_out):
-				output_buffer.append({"quality": q, "card_id": cid})
-			if q < 0.9:
-				GameState.record_punch_misprint(cid, cards_out)
+			for k in range(cards_out):
+				var out_cid := int(cids[k % cids.size()])
+				output_buffer.append({"quality": q, "card_id": out_cid})
+				if q < 0.9:
+					GameState.record_punch_misprint(out_cid, 1)
 			_auto_cycles += 1
 			if _auto_cycles >= 14 and randf() < mal_chance:
 				is_jammed = true
@@ -194,9 +198,19 @@ func on_interact(_player_ref) -> void:
 	if GameState.held_type in [GameState.ItemType.UNCUT_SHEET, GameState.ItemType.CARD_STRIP] and GameState.held_count > 0:
 		var is_sheet := GameState.held_type == GameState.ItemType.UNCUT_SHEET
 		var amt := GameState.held_count
-		var items: Array = GameState.consume_held_items(amt)
-		for it in items:
-			input_buffer.append({"quality": float(it["quality"]), "card_id": int(it["card_id"]), "is_sheet": is_sheet})
+		var res := GameState.consume_held(GameState.held_type, amt)
+		if res.ok:
+			var ids: Array = res.get("card_ids", [])
+			var slots: Array = res.get("card_slots", [])
+			var qs: Array = res.get("qualities", [])
+			for i in range(amt):
+				var cid_i := int(ids[i]) if i < ids.size() else GameState.active_card_id
+				input_buffer.append({
+					"quality": float(qs[i]) if i < qs.size() else float(res.quality),
+					"card_id": cid_i,
+					"card_ids": slots[i] if i < slots.size() else [cid_i],
+					"is_sheet": is_sheet,
+				})
 		GameState.play_pickup_sfx()
 		_sync_stacks()
 		_update_status_label()
@@ -235,9 +249,10 @@ func conveyor_can_accept_item(data: Dictionary) -> bool:
 func conveyor_receive_item(data: Dictionary) -> void:
 	var quality := float(data.get("quality", 1.0))
 	var card_id := int(data.get("card_id", GameState.active_card_id))
+	var cids: Array = data.get("card_ids", [])
 	var itype := int(data.get("item_type", GameState.ItemType.UNCUT_SHEET))
 	var is_sheet := (itype == GameState.ItemType.UNCUT_SHEET)
-	input_buffer.append({"quality": quality, "card_id": card_id, "is_sheet": is_sheet})
+	input_buffer.append({"quality": quality, "card_id": card_id, "card_ids": cids if not cids.is_empty() else [card_id], "is_sheet": is_sheet})
 	_sync_stacks()
 	_update_status_label()
 
