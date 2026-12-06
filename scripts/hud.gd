@@ -122,6 +122,17 @@ var _build_edit_label: Label
 var _build_move_btn: Button
 var _build_replace_btn: Button
 var _build_sell_btn: Button
+var _build_demolish_btn: Button
+var _build_cursor_btn: Button
+var _build_dock_tabs: Array[Button] = []
+var _build_dock_tab: int = 0
+var _build_dock_grid: HBoxContainer
+var _build_dock_scroll: ScrollContainer
+var _build_dock_entries: Array = []
+var _build_demolish_active: bool = false
+var _build_cursor_unlocked: bool = false
+var _build_target_has: bool = false
+var _build_target_name: String = ""
 var _build_edit_uid: String = ""
 var _replace_panel: PanelContainer
 var _replace_list: VBoxContainer
@@ -805,10 +816,8 @@ func _build_touch_controls(root: Control) -> void:
 	_touch_build_btn.theme_type_variation = &"SecondaryOutlineButton"
 	_touch_build_btn.visible = true
 	_touch_build_btn.pressed.connect(func():
-		if _player != null and _player.mode == PlayerScript.Mode.BUILD_EDIT:
+		if _player != null:
 			_player.toggle_build_mode()
-		else:
-			open_terminal_shop()
 	)
 	root.add_child(_touch_build_btn)
 
@@ -979,6 +988,22 @@ func on_player_mode_changed(new_mode: int) -> void:
 		_placement_panel.visible = false
 	if _build_edit_panel != null:
 		_build_edit_panel.visible = is_build
+		if is_build:
+			if _touch_enabled:
+				_build_edit_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+				_build_edit_panel.offset_left = 190
+				_build_edit_panel.offset_right = -16
+			else:
+				var vw := get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0
+				var half_w := clampf((vw - 40.0) * 0.5, 300.0, 440.0)
+				_build_edit_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+				_build_edit_panel.offset_left = -half_w
+				_build_edit_panel.offset_right = half_w
+			_build_edit_panel.offset_top = -216
+			_build_edit_panel.offset_bottom = -14
+			if _build_cursor_btn != null:
+				_build_cursor_btn.visible = not GameState.is_touch_controls()
+			_refresh_build_dock()
 	if _replace_panel != null and not is_build:
 		_replace_panel.visible = false
 	if _minigame_panel != null and new_mode != PlayerScript.Mode.STATION:
@@ -1685,73 +1710,299 @@ func set_placement_hint(text: String, can_rotate: bool) -> void:
 func _build_build_edit_panel(root: Control) -> void:
 	_build_edit_panel = PanelContainer.new()
 	_build_edit_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_build_edit_panel.offset_left = -280
-	_build_edit_panel.offset_right = 280
-	_build_edit_panel.offset_top = -132
-	_build_edit_panel.offset_bottom = -20
+	_build_edit_panel.offset_left = -430
+	_build_edit_panel.offset_right = 430
+	_build_edit_panel.offset_top = -216
+	_build_edit_panel.offset_bottom = -14
 	_build_edit_panel.visible = false
 	_build_edit_panel.theme_type_variation = &"SlateHudPanel"
 	root.add_child(_build_edit_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 6)
 	_build_edit_panel.add_child(vbox)
 
-	_build_edit_label = Label.new()
-	_build_edit_label.text = "BAU-MODUS: Tisch oder Fließband anschauen"
-	_build_edit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_build_edit_label.add_theme_font_size_override("font_size", 15)
-	vbox.add_child(_build_edit_label)
+	# Top row: target status + quick edit/demolish/cursor/done actions
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(top_row)
 
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-	vbox.add_child(row)
+	_build_edit_label = Label.new()
+	_build_edit_label.text = "BAU-MODUS | [1-9] Bauen | [Q] Abriss | [TAB] Maus"
+	_build_edit_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_edit_label.clip_text = true
+	_build_edit_label.add_theme_font_size_override("font_size", 13)
+	top_row.add_child(_build_edit_label)
 
 	_build_move_btn = Button.new()
-	_build_move_btn.text = "Verschieben [E]"
-	_build_move_btn.custom_minimum_size = Vector2(126, 40)
+	_build_move_btn.text = "Bewegen [E]"
+	_build_move_btn.custom_minimum_size = Vector2(104, 32)
+	_build_move_btn.theme_type_variation = &"SecondaryOutlineButton"
 	_build_move_btn.pressed.connect(func():
 		if _player != null:
 			_player.move_hovered_object()
 	)
-	row.add_child(_build_move_btn)
+	top_row.add_child(_build_move_btn)
 
 	_build_replace_btn = Button.new()
 	_build_replace_btn.text = "Ersetzen"
-	_build_replace_btn.custom_minimum_size = Vector2(100, 40)
+	_build_replace_btn.custom_minimum_size = Vector2(82, 32)
+	_build_replace_btn.theme_type_variation = &"SecondaryOutlineButton"
 	_build_replace_btn.pressed.connect(_open_replace_picker)
-	row.add_child(_build_replace_btn)
+	top_row.add_child(_build_replace_btn)
 
 	_build_sell_btn = Button.new()
 	_build_sell_btn.text = "Verkaufen [X]"
-	_build_sell_btn.custom_minimum_size = Vector2(140, 40)
+	_build_sell_btn.custom_minimum_size = Vector2(118, 32)
+	_build_sell_btn.theme_type_variation = &"SecondaryOutlineButton"
 	_build_sell_btn.pressed.connect(func():
 		if _player != null:
 			_player.sell_hovered_object()
 	)
-	row.add_child(_build_sell_btn)
+	top_row.add_child(_build_sell_btn)
 
-	var buy_more_btn := Button.new()
-	buy_more_btn.text = "+ BAUEN"
-	buy_more_btn.custom_minimum_size = Vector2(92, 40)
-	buy_more_btn.theme_type_variation = &"PrimaryStampButton"
-	buy_more_btn.pressed.connect(func():
-		if _player != null and _player.mode == PlayerScript.Mode.BUILD_EDIT:
-			_player.toggle_build_mode()
-		open_terminal_shop()
+	_build_demolish_btn = Button.new()
+	_build_demolish_btn.text = "Abriss [Q]"
+	_build_demolish_btn.custom_minimum_size = Vector2(96, 32)
+	_build_demolish_btn.theme_type_variation = &"UtilityFlatButton"
+	_build_demolish_btn.pressed.connect(func():
+		if _player != null and _player.has_method("toggle_demolish_mode"):
+			_player.toggle_demolish_mode()
 	)
-	row.add_child(buy_more_btn)
+	top_row.add_child(_build_demolish_btn)
+
+	_build_cursor_btn = Button.new()
+	_build_cursor_btn.text = "Maus [TAB]"
+	_build_cursor_btn.custom_minimum_size = Vector2(92, 32)
+	_build_cursor_btn.theme_type_variation = &"UtilityFlatButton"
+	_build_cursor_btn.pressed.connect(func():
+		if _player != null and _player.has_method("toggle_build_cursor"):
+			_player.toggle_build_cursor()
+	)
+	top_row.add_child(_build_cursor_btn)
 
 	var done_btn := Button.new()
-	done_btn.text = "FERTIG [B]"
-	done_btn.custom_minimum_size = Vector2(96, 40)
-	done_btn.theme_type_variation = &"SecondaryOutlineButton"
+	done_btn.text = "Fertig [B]"
+	done_btn.custom_minimum_size = Vector2(86, 32)
+	done_btn.theme_type_variation = &"PrimaryStampButton"
 	done_btn.pressed.connect(func():
 		if _player != null:
 			_player.toggle_build_mode()
 	)
-	row.add_child(done_btn)
+	top_row.add_child(done_btn)
+
+	# Middle row: Category tabs + Skill-Tree shortcut
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(tab_row)
+
+	_build_dock_tabs.clear()
+	var tab_names := ["Stationen", "Baender & Halle", "Upgrades"]
+	for i in range(tab_names.size()):
+		var tbtn := Button.new()
+		tbtn.text = tab_names[i]
+		tbtn.custom_minimum_size = Vector2(126, 30)
+		tbtn.theme_type_variation = &"PrimaryStampButton" if i == 0 else &"SecondaryOutlineButton"
+		tbtn.pressed.connect(_select_build_dock_tab.bind(i))
+		tab_row.add_child(tbtn)
+		_build_dock_tabs.append(tbtn)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_row.add_child(spacer)
+
+	var full_tree_btn := Button.new()
+	full_tree_btn.text = "Skill-Tree & Prestige"
+	full_tree_btn.custom_minimum_size = Vector2(150, 30)
+	full_tree_btn.theme_type_variation = &"UtilityFlatButton"
+	full_tree_btn.pressed.connect(func():
+		if _player != null and _player.mode == PlayerScript.Mode.BUILD_EDIT:
+			_player.toggle_build_mode()
+		open_upgrade_panel()
+	)
+	tab_row.add_child(full_tree_btn)
+
+	# Bottom row: Horizontal scrollable hotbar of buildable machines & upgrades
+	_build_dock_scroll = ScrollContainer.new()
+	_build_dock_scroll.custom_minimum_size = Vector2(0, 102)
+	_build_dock_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_build_dock_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_build_dock_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_child(_build_dock_scroll)
+
+	_build_dock_grid = HBoxContainer.new()
+	_build_dock_grid.add_theme_constant_override("separation", 6)
+	_build_dock_scroll.add_child(_build_dock_grid)
+
+	_refresh_build_dock()
+
+
+func _select_build_dock_tab(tab_idx: int) -> void:
+	_build_dock_tab = clampi(tab_idx, 0, 2)
+	for i in range(_build_dock_tabs.size()):
+		_build_dock_tabs[i].theme_type_variation = &"PrimaryStampButton" if i == _build_dock_tab else &"SecondaryOutlineButton"
+	_refresh_build_dock()
+
+
+func _get_build_dock_items(tab_idx: int) -> Array:
+	match tab_idx:
+		0:
+			return [
+				["buy_craft_table", "Basteltisch"],
+				["buy_print_table", "Drucktisch"],
+				["buy_cut_table", "Schneidetisch"],
+				["buy_punch_table", "Stanz-Station"],
+				["buy_sort_table", "Sortier / QC"],
+				["buy_grading_table", "Grading-Presse"],
+				["buy_holo_table", "Holo-Veredler"],
+				["buy_booster_table", "Booster-Tisch"],
+				["buy_offset_press", "Offset-Presse"],
+				["buy_hydraulic_punch", "Hydraulik-Stanze"],
+				["buy_basket", "Auffangkorb"],
+			]
+		1:
+			return [
+				["buy_conveyor", "Fliessband"],
+				["buy_splitter", "Splitter"],
+				["buy_merger", "Merger"],
+				["conveyor_speed", "Band-Tempo"],
+				["expand_hall", "Halle +"],
+			]
+		_:
+			return [
+				["carry_tier", "Tragekapazitaet"],
+				["card_value", "Kartenwert +50%"],
+				["unlock_rare", "Rare-Karten"],
+				["unlock_legendary", "Legendary"],
+				["unlock_mythic", "Mythic 1-of-1"],
+				["auto_print", "Auto-Druckwalze"],
+				["print_speed", "Maschinen-Tempo"],
+				["sheet_size", "Grossbogen"],
+				["auto_cut", "Auto-Schneider"],
+				["auto_punch", "Auto-Stanze"],
+				["auto_sort", "Auto-QC-Tisch"],
+				["auto_holo", "Auto-Holo-Presse"],
+				["auto_booster", "Auto-Booster"],
+				["booster_foil", "Holo-Booster"],
+				["vacuum_collector", "Hand-Sauger [V]"],
+				["jam_reduction", "Kalibrierung"],
+				["miscut_collector", "Miscut-Sammler"],
+				["marketing", "Marketing"],
+			]
+
+
+func _refresh_build_dock() -> void:
+	if _build_dock_grid == null:
+		return
+	for ch in _build_dock_grid.get_children():
+		ch.queue_free()
+	_build_dock_entries.clear()
+
+	var items := _get_build_dock_items(_build_dock_tab)
+	for i in range(items.size()):
+		var entry: Array = items[i]
+		var id: String = str(entry[0])
+		var base_label: String = str(entry[1])
+		var hk_prefix := "[%d] " % (i + 1) if i < 9 else ""
+
+		var count_tag := ""
+		if GameState.MAX_TABLE_COUNTS.has(id) and int(GameState.MAX_TABLE_COUNTS[id]) > 1:
+			count_tag = " (%d/%d)" % [GameState.get_table_count(id), int(GameState.MAX_TABLE_COUNTS[id])]
+		elif id == "buy_conveyor":
+			count_tag = " (%d/%d)" % [GameState.conveyor_count, GameState.get_max_conveyors()]
+		elif id == "expand_hall":
+			count_tag = " (%d/4)" % GameState.hall_level
+		else:
+			var lvl_info: Vector2i = GameState.get_upgrade_level_info(id)
+			if lvl_info.y > 1:
+				count_tag = " (%d/%d)" % [lvl_info.x, lvl_info.y]
+
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(154, 88)
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.add_theme_font_size_override("font_size", 11)
+		btn.icon = _get_ui_sprite(id)
+		btn.expand_icon = true
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.theme_type_variation = &"SecondaryOutlineButton"
+
+		if not GameState.is_upgrade_unlocked(id):
+			var req := GameState.get_upgrade_requirement_text(id)
+			btn.text = "%s%s%s\n[%s]" % [hk_prefix, base_label, count_tag, req]
+			btn.disabled = true
+			btn.modulate = Color(0.72, 0.75, 0.82)
+		elif GameState.is_upgrade_maxed(id):
+			btn.text = "%s%s%s\n[MAX]" % [hk_prefix, base_label, count_tag]
+			btn.disabled = true
+			btn.modulate = Color(0.45, 1.0, 0.62)
+		else:
+			var cost := GameState.get_upgrade_cost(id)
+			var price_str := ("%.0f €/Feld" % cost) if id == "buy_conveyor" else ("%.0f €" % cost)
+			btn.text = "%s%s%s\n%s" % [hk_prefix, base_label, count_tag, price_str]
+			var can_buy := GameState.can_buy_upgrade(id)
+			btn.disabled = not can_buy
+			btn.modulate = Color(1.0, 0.94, 0.65) if can_buy else Color(0.75, 0.78, 0.84)
+
+		btn.pressed.connect(_on_upgrade_pressed.bind(id))
+		_build_dock_grid.add_child(btn)
+		_build_dock_entries.append({"id": id, "btn": btn})
+
+
+func trigger_build_hotkey(slot_idx: int) -> void:
+	if _build_edit_panel == null or not _build_edit_panel.visible:
+		return
+	if slot_idx < 0 or slot_idx >= _build_dock_entries.size():
+		return
+	var entry: Dictionary = _build_dock_entries[slot_idx]
+	var id: String = str(entry.get("id", ""))
+	if id.is_empty():
+		return
+	if GameState.can_buy_upgrade(id):
+		_on_upgrade_pressed(id)
+	else:
+		GameState.play_error_sfx()
+		if not GameState.is_upgrade_unlocked(id):
+			_show_toast("Gesperrt: %s" % GameState.get_upgrade_requirement_text(id))
+		elif GameState.is_upgrade_maxed(id):
+			_show_toast("Bereits auf Maximum!")
+		else:
+			_show_toast("Zu wenig Geld (benötigt %.0f €)!" % GameState.get_upgrade_cost(id))
+
+
+func set_build_demolish_mode(active: bool) -> void:
+	_build_demolish_active = active
+	if _build_demolish_btn != null:
+		_build_demolish_btn.text = "ABRISS: AN [Q]" if active else "Abriss [Q]"
+		_build_demolish_btn.theme_type_variation = &"PrimaryStampButton" if active else &"UtilityFlatButton"
+		_build_demolish_btn.modulate = Color(1.0, 0.45, 0.42) if active else Color.WHITE
+	_update_build_edit_header()
+
+
+func set_build_cursor_unlocked(unlocked: bool) -> void:
+	_build_cursor_unlocked = unlocked
+	if _build_cursor_btn != null:
+		_build_cursor_btn.text = "Zielen [TAB]" if unlocked else "Maus [TAB]"
+		_build_cursor_btn.theme_type_variation = &"PrimaryStampButton" if unlocked else &"UtilityFlatButton"
+	_update_build_edit_header()
+
+
+func _update_build_edit_header() -> void:
+	if _build_edit_label == null:
+		return
+	if _build_demolish_active:
+		if _build_target_has:
+			_build_edit_label.text = "ABRISS-MODUS: Klick/%s sofort verkaufen!" % _build_target_name
+		else:
+			_build_edit_label.text = "ABRISS-MODUS [Q]: Station/Band anschauen & Klick zum Verkaufen"
+		_build_edit_label.modulate = Color(1.0, 0.55, 0.48)
+		return
+	_build_edit_label.modulate = Color.WHITE
+	if _build_target_has:
+		_build_edit_label.text = "Ausgewählt: %s" % _build_target_name
+	elif _build_cursor_unlocked:
+		_build_edit_label.text = "DOCK-AUSWAHL: Unten klicken oder ins Feld klicken zum Zielen"
+	else:
+		_build_edit_label.text = "BAU-MODUS: [1-9] Bauen | [Q] Abriss | [TAB] Maus-Cursor"
 
 
 func _build_replace_panel(root: Control) -> void:
@@ -1802,16 +2053,17 @@ func _build_replace_panel(root: Control) -> void:
 
 func set_build_edit_target(target_name: String, uid: String, is_table: bool, refund: float, has_target: bool) -> void:
 	_build_edit_uid = uid
+	_build_target_has = has_target
+	_build_target_name = target_name
+	_update_build_edit_header()
 	if _build_edit_label == null:
 		return
 	if not has_target:
-		_build_edit_label.text = "BAU-MODUS: Tisch oder Fließband anschauen"
 		_build_move_btn.disabled = true
 		_build_replace_btn.disabled = true
 		_build_sell_btn.disabled = true
 		_build_sell_btn.text = "Verkaufen [X]"
 		return
-	_build_edit_label.text = "Ausgewählt: %s" % target_name
 	_build_move_btn.disabled = not is_table
 	_build_replace_btn.disabled = not is_table
 	_build_sell_btn.disabled = false
@@ -2955,6 +3207,9 @@ func _refresh_stats() -> void:
 	if _paper_roll_bar != null:
 		var ratio := clampf(float(GameState.jumbo_roll_remaining) / float(GameState.JUMBO_ROLL_CAPACITY), 0.0, 1.0)
 		_paper_roll_bar.value = ratio * 100.0
+
+	if _build_edit_panel != null and _build_edit_panel.visible:
+		_refresh_build_dock()
 
 	if _skill_canvas != null:
 		_skill_canvas.queue_redraw()

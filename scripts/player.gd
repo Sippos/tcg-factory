@@ -43,6 +43,8 @@ var _vacuum_led_mat: StandardMaterial3D = null
 var _placing_station: StationBase = null
 var _placing_label: String = ""
 var _is_moving_existing: bool = false
+var _return_to_build_edit: bool = false
+var build_demolish_mode: bool = false
 var _orig_station_pos: Vector3 = Vector3.ZERO
 var _orig_station_rot: Vector3 = Vector3.ZERO
 var _instant_replace_pose: Dictionary = {}
@@ -332,7 +334,11 @@ func trigger_interact() -> void:
 		NetworkManager.request_sync_soon()
 	elif mode == Mode.BUILD_EDIT:
 		_fp_action_pulse = 1.0
-		if hovered_station != null:
+		if build_demolish_mode:
+			if hovered_station != null or hovered_belt != null:
+				sell_hovered_object()
+				NetworkManager.request_sync_soon()
+		elif hovered_station != null:
 			move_hovered_object()
 		elif hovered_belt != null:
 			sell_hovered_object()
@@ -350,22 +356,51 @@ func trigger_secondary_interact() -> void:
 func toggle_build_mode() -> void:
 	if mode == Mode.FPS:
 		mode = Mode.BUILD_EDIT
+		build_demolish_mode = false
 		_clear_build_hover()
 		if not GameState.is_touch_controls():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if _hud and _hud.has_method("on_player_mode_changed"):
 			_hud.on_player_mode_changed(mode)
+		if _hud and _hud.has_method("set_build_demolish_mode"):
+			_hud.set_build_demolish_mode(false)
+		if _hud and _hud.has_method("set_build_cursor_unlocked"):
+			_hud.set_build_cursor_unlocked(false)
 		if _hud and _hud.has_method("set_build_edit_target"):
 			_hud.set_build_edit_target("", "", false, 0.0, false)
 		NetworkManager.request_sync_soon()
 	elif mode == Mode.BUILD_EDIT:
+		build_demolish_mode = false
 		_clear_build_hover()
 		mode = Mode.FPS
+		if not GameState.is_touch_controls():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if _hud and _hud.has_method("set_build_demolish_mode"):
+			_hud.set_build_demolish_mode(false)
+		if _hud and _hud.has_method("set_build_cursor_unlocked"):
+			_hud.set_build_cursor_unlocked(false)
 		if _hud and _hud.has_method("set_build_edit_target"):
 			_hud.set_build_edit_target("", "", false, 0.0, false)
 		NetworkManager.request_sync_soon()
 		if _hud and _hud.has_method("on_player_mode_changed"):
 			_hud.on_player_mode_changed(mode)
+
+
+func toggle_demolish_mode() -> void:
+	if mode != Mode.BUILD_EDIT:
+		return
+	build_demolish_mode = not build_demolish_mode
+	if _hud and _hud.has_method("set_build_demolish_mode"):
+		_hud.set_build_demolish_mode(build_demolish_mode)
+
+
+func toggle_build_cursor() -> void:
+	if mode != Mode.BUILD_EDIT or GameState.is_touch_controls():
+		return
+	var unlocking := (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if unlocking else Input.MOUSE_MODE_CAPTURED
+	if _hud and _hud.has_method("set_build_cursor_unlocked"):
+		_hud.set_build_cursor_unlocked(unlocking)
 
 
 func _clear_build_hover() -> void:
@@ -426,9 +461,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			head.rotation.x = _pitch
 		elif mode == Mode.PLACE_TABLE and event is InputEventKey and event.pressed and event.keycode == KEY_R:
 			rotate_placement()
-		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and event.keycode == KEY_X:
+		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_X:
 			sell_hovered_object()
 			NetworkManager.request_sync_soon()
+		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
+			toggle_demolish_mode()
+		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
+			toggle_build_cursor()
+		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_9:
+			if _hud != null and _hud.has_method("trigger_build_hotkey"):
+				_hud.trigger_build_hotkey(event.keycode - KEY_1)
 		elif mode == Mode.FPS and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
 			trigger_secondary_interact()
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and (mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR):
@@ -436,6 +478,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.device != -1:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not GameState.is_touch_controls():
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				if mode == Mode.BUILD_EDIT and _hud and _hud.has_method("set_build_cursor_unlocked"):
+					_hud.set_build_cursor_unlocked(false)
 			elif mode == Mode.FPS and hovered_station != null and not vacuum_equipped:
 				_fp_action_pulse = 1.0
 				hovered_station.interact(self)
@@ -728,6 +772,7 @@ func start_table_placement(station: StationBase, label_text: String, is_moving: 
 	_placing_station = station
 	_placing_label = label_text
 	_is_moving_existing = is_moving
+	_return_to_build_edit = is_moving or (mode == Mode.BUILD_EDIT)
 	if is_moving:
 		_orig_station_pos = station.global_position
 		_orig_station_rot = station.rotation_degrees
@@ -824,6 +869,7 @@ func replace_hovered_table_with(new_uid: String) -> void:
 
 
 func start_conveyor_placement(main_node: Node) -> void:
+	_return_to_build_edit = (mode == Mode.BUILD_EDIT)
 	_conveyor_main = main_node
 	_conveyor_source = null
 	_conveyor_waypoints.clear()
@@ -855,18 +901,20 @@ func confirm_placement() -> void:
 			return
 		var placed_station := _placing_station
 		var was_moving := _is_moving_existing
+		var return_build := _return_to_build_edit
 		placed_station.global_position = _ghost_pos
 		placed_station.rotation_degrees = Vector3(0.0, _ghost_rot_deg, 0.0)
 		placed_station.set_table_unlocked(true, true)
 		_placing_station = null
 		_is_moving_existing = false
+		_return_to_build_edit = false
 		if was_moving:
 			var main_node := get_tree().current_scene
 			if main_node != null and main_node.has_method("rebuild_conveyors_for"):
 				main_node.rebuild_conveyors_for(placed_station)
 		if _ghost_root != null:
 			_ghost_root.visible = false
-		mode = Mode.BUILD_EDIT if was_moving else Mode.FPS
+		mode = Mode.BUILD_EDIT if return_build else Mode.FPS
 		GameState.play_success_sfx()
 		GameState.action_feedback.emit("%s platziert!" % _placing_label, Color(0.35, 1.0, 0.55), true)
 		GameState.state_changed.emit()
@@ -905,12 +953,14 @@ func confirm_placement() -> void:
 					GameState.toast_message.emit("Zu teuer! %d Felder kosten %.0f € (du hast %.0f €)." % [tiles, cost, GameState.money])
 					return
 				_conveyor_main.add_conveyor(_conveyor_source, hovered_station, cost, _conveyor_waypoints)
+				var return_build := _return_to_build_edit
 				_conveyor_source = null
 				_conveyor_waypoints.clear()
 				_conveyor_main = null
+				_return_to_build_edit = false
 				if _conveyor_ghost_root != null:
 					_conveyor_ghost_root.visible = false
-				mode = Mode.FPS
+				mode = Mode.BUILD_EDIT if return_build else Mode.FPS
 				GameState.play_success_sfx()
 				GameState.action_feedback.emit("Fließband gebaut (%d Felder, -%.0f €)!" % [tiles, cost], Color(0.35, 1.0, 0.55), true)
 				GameState.save_game()
@@ -937,6 +987,8 @@ func confirm_placement() -> void:
 
 func cancel_placement() -> void:
 	if mode == Mode.PLACE_TABLE and _placing_station != null:
+		var return_build := _return_to_build_edit
+		_return_to_build_edit = false
 		if _is_moving_existing:
 			_placing_station.global_position = _orig_station_pos
 			_placing_station.rotation_degrees = _orig_station_rot
@@ -954,19 +1006,21 @@ func cancel_placement() -> void:
 			_is_moving_existing = false
 			if _ghost_root != null:
 				_ghost_root.visible = false
-			mode = Mode.FPS
+			mode = Mode.BUILD_EDIT if return_build else Mode.FPS
 		if _hud and _hud.has_method("set_placement_hint"):
 			_hud.set_placement_hint("", false)
 		if _hud and _hud.has_method("on_player_mode_changed"):
 			_hud.on_player_mode_changed(mode)
 		NetworkManager.request_sync_soon()
 	elif mode == Mode.PLACE_CONVEYOR:
+		var return_build := _return_to_build_edit
+		_return_to_build_edit = false
 		_conveyor_source = null
 		_conveyor_waypoints.clear()
 		_conveyor_main = null
 		if _conveyor_ghost_root != null:
 			_conveyor_ghost_root.visible = false
-		mode = Mode.FPS
+		mode = Mode.BUILD_EDIT if return_build else Mode.FPS
 		GameState.toast_message.emit("Fließband-Bau abgebrochen.")
 		if _hud and _hud.has_method("set_placement_hint"):
 			_hud.set_placement_hint("", false)
