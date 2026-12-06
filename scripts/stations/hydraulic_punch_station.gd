@@ -225,6 +225,13 @@ func conveyor_can_accept() -> bool:
 	return not is_jammed and input_buffer.size() < 14
 
 
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	if not conveyor_can_accept():
+		return false
+	var itype := int(data.get("item_type", GameState.ItemType.UNCUT_SHEET))
+	return itype == GameState.ItemType.UNCUT_SHEET or itype == GameState.ItemType.CARD_STRIP
+
+
 func conveyor_receive_item(data: Dictionary) -> void:
 	var quality := float(data.get("quality", 1.0))
 	var card_id := int(data.get("card_id", GameState.active_card_id))
@@ -240,5 +247,5 @@ func conveyor_try_take() -> Dictionary:
 		var item: Dictionary = output_buffer.pop_front()
 		_sync_stacks()
 		_update_status_label()
-		return {"ok": true, "quality": float(item.get("quality", 1.0)), "card_id": int(item.get("card_id", GameState.active_card_id))}
+		return {"ok": true, "quality": float(item.get("quality", 1.0)), "card_id": int(item.get("card_id", GameState.active_card_id)), "item_type": GameState.ItemType.FINISHED_CARD}
 	return {"ok": false}

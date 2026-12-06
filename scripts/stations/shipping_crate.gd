@@ -68,6 +68,11 @@ func conveyor_can_accept() -> bool:
 	return true
 
 
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	var it := int(data.get("item_type", GameState.ItemType.FINISHED_CARD))
+	return it == GameState.ItemType.FINISHED_CARD or it == GameState.ItemType.BOOSTER_PACK
+
+
 func conveyor_receive_item(data: Dictionary) -> void:
 	var it := int(data.get("item_type", GameState.ItemType.FINISHED_CARD))
 	if it == GameState.ItemType.BOOSTER_PACK:

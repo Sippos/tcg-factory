@@ -122,6 +122,7 @@ func conveyor_receive_item(data: Dictionary) -> void:
 		"quality": float(data.get("quality", 1.0)),
 		"card_id": int(data.get("card_id", GameState.active_card_id)),
 		"booster_value": float(data.get("booster_value", 0.0)),
+		"cut_info": data.get("cut_info", {}),
 	})
 	_refresh_visuals()
 
@@ -137,6 +138,7 @@ func conveyor_try_take() -> Dictionary:
 		"quality": float(it.get("quality", 1.0)),
 		"card_id": int(it.get("card_id", GameState.active_card_id)),
 		"booster_value": float(it.get("booster_value", 0.0)),
+		"cut_info": it.get("cut_info", {}),
 	}
 
 

@@ -140,7 +140,7 @@ func on_interact(_player_ref) -> void:
 				q = 1.0
 				fixed += 1
 			elif q >= 0.9:
-				q = 1.15
+				q = maxf(q, 1.15)
 			item["quality"] = q
 			output_buffer.append(item)
 			processed += 1
@@ -186,7 +186,7 @@ func _process(delta: float) -> void:
 			if q < 0.9 and not GameState.miscut_collector:
 				q = 1.0
 			elif q >= 0.9:
-				q = 1.15 + get_intern_quality_bonus()
+				q = maxf(q, 1.15 + get_intern_quality_bonus())
 			item["quality"] = q
 			output_buffer.append(item)
 			GameState.record_card_sorted(1)
@@ -203,6 +203,10 @@ func _update_status_label() -> void:
 
 func conveyor_can_accept() -> bool:
 	return input_buffer.size() < 12
+
+
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	return conveyor_can_accept() and int(data.get("item_type", GameState.ItemType.FINISHED_CARD)) == GameState.ItemType.FINISHED_CARD
 
 
 func conveyor_receive_item(data: Dictionary) -> void:
@@ -230,4 +234,5 @@ func conveyor_try_take() -> Dictionary:
 		"ok": true,
 		"quality": float(item.get("quality", 1.0)),
 		"card_id": int(item.get("card_id", GameState.active_card_id)),
+		"item_type": GameState.ItemType.FINISHED_CARD,
 	}

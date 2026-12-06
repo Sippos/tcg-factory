@@ -100,15 +100,11 @@ func _sync_stacks() -> void:
 		if m.visible:
 			var item := input_buffer[i]
 			var cid := int(item.get("card_id", GameState.active_card_id))
-			var itype := int(item.get("item_type", GameState.ItemType.UNCUT_SHEET))
 			var bm := m.mesh as BoxMesh
 			if bm != null:
-				bm.size = GameState.SIZE_STRIP if itype == GameState.ItemType.CARD_STRIP else GameState.SIZE_SHEET
+				bm.size = GameState.SIZE_SHEET
 			m.scale = Vector3(s, 1.0, s)
-			if itype == GameState.ItemType.CARD_STRIP:
-				GameState.apply_printed_top(m, GameState.get_strip_texture_for(cid, i % 2))
-			else:
-				GameState.apply_printed_top(m, GameState.get_sheet_texture_for(cid))
+			GameState.apply_printed_top(m, GameState.get_sheet_texture_for(cid))
 	for i in range(_output_stack_meshes.size()):
 		var m := _output_stack_meshes[i]
 		m.visible = i < output_buffer.size()
@@ -117,15 +113,11 @@ func _sync_stacks() -> void:
 			var cid := int(item.get("card_id", GameState.active_card_id))
 			var q := float(item.get("quality", 1.0))
 			var cinfo: Dictionary = item.get("cut_info", {})
-			var itype := int(item.get("item_type", GameState.ItemType.CARD_STRIP))
 			var bm := m.mesh as BoxMesh
 			if bm != null:
-				bm.size = GameState.SIZE_CARD if itype == GameState.ItemType.FINISHED_CARD else GameState.SIZE_STRIP
-			m.scale = Vector3.ONE if itype == GameState.ItemType.FINISHED_CARD else Vector3(s, 1.0, s)
-			if itype == GameState.ItemType.FINISHED_CARD:
-				GameState.apply_printed_top(m, GameState.get_miscut_card_texture(cid, q, cinfo))
-			else:
-				GameState.apply_printed_top(m, GameState.get_miscut_strip_texture(cid, i % 2, q, cinfo))
+				bm.size = GameState.SIZE_STRIP
+			m.scale = Vector3(s, 1.0, s)
+			GameState.apply_printed_top(m, GameState.get_miscut_strip_texture(cid, i % 2, q, cinfo))
 
 
 func supports_intern() -> bool:
@@ -151,12 +143,11 @@ func get_output_count() -> int:
 func _can_pickup_output() -> bool:
 	if output_buffer.is_empty():
 		return false
-	var first_type := int(output_buffer[0].get("item_type", GameState.ItemType.CARD_STRIP))
-	return GameState.can_pickup(first_type, 1)
+	return GameState.can_pickup(GameState.ItemType.CARD_STRIP, 1)
 
 
 func _has_held_cuttable() -> bool:
-	return GameState.held_count > 0 and (GameState.held_type == GameState.ItemType.UNCUT_SHEET or GameState.held_type == GameState.ItemType.CARD_STRIP)
+	return GameState.held_count > 0 and GameState.held_type == GameState.ItemType.UNCUT_SHEET
 
 
 func get_prompt() -> String:
@@ -165,21 +156,17 @@ func get_prompt() -> String:
 	if has_intern():
 		var iname := str(get_intern_data().get("name", "Praktikant"))
 		if _has_held_cuttable():
-			return "[E / Klick] Bogen/Streifen einlegen (In: %d | Out: %d) | %s" % [input_buffer.size(), output_buffer.size(), iname]
+			return "[E / Klick] Druckbogen einlegen (In: %d | Out: %d) | %s" % [input_buffer.size(), output_buffer.size(), iname]
 		if _can_pickup_output():
-			return "[E / Klick] Fertige Teile nehmen (%d bereit) | %s" % [output_buffer.size(), iname]
+			return "[E / Klick] Karten-Streifen nehmen (%d bereit) | %s" % [output_buffer.size(), iname]
 		return "Schneidetisch (%s: In %d | Out %d)" % [iname, input_buffer.size(), output_buffer.size()]
 	else:
-		if GameState.held_type == GameState.ItemType.CARD_STRIP and GameState.held_count > 0:
-			return "[E / Klick] Streifen in Karten schneiden (%d bereit)" % (input_buffer.size() + GameState.held_count)
-		var sheet_avail := input_buffer.size() + (GameState.held_count if GameState.held_type == GameState.ItemType.UNCUT_SHEET else 0)
+		var sheet_avail := input_buffer.size() + (GameState.held_count if _has_held_cuttable() else 0)
 		if sheet_avail > 0:
-			return "[E / Klick] Druckbogen/Streifen schneiden (%d bereit)" % sheet_avail
+			return "[E / Klick] Druckbogen in Streifen schneiden (%d bereit)" % sheet_avail
 		if _can_pickup_output():
-			var first_type := int(output_buffer[0].get("item_type", GameState.ItemType.CARD_STRIP))
-			var what := "Karten" if first_type == GameState.ItemType.FINISHED_CARD else "Streifen"
-			return "[E / Klick] %s vom Tisch nehmen (%d bereit)" % [what, output_buffer.size()]
-		return "Schneidetisch (benötigt Druckbogen oder Streifen)"
+			return "[E / Klick] Streifen vom Tisch nehmen (%d bereit)" % output_buffer.size()
+		return "Schneidetisch (benötigt Druckbogen)"
 
 
 func get_secondary_prompt() -> String:
@@ -187,9 +174,7 @@ func get_secondary_prompt() -> String:
 		return ""
 	var avail := input_buffer.size() + (GameState.held_count if _has_held_cuttable() else 0)
 	if avail > 0 and _can_pickup_output():
-		var first_type := int(output_buffer[0].get("item_type", GameState.ItemType.CARD_STRIP))
-		var what := "Karten" if first_type == GameState.ItemType.FINISHED_CARD else "Streifen"
-		return "[Q] %s nehmen (%d)" % [what, output_buffer.size()]
+		return "[Q] Streifen nehmen (%d)" % output_buffer.size()
 	return ""
 
 
@@ -231,7 +216,7 @@ func on_interact(player) -> void:
 			_pickup_output_strips()
 			return
 		GameState.play_error_sfx()
-		GameState.toast_message.emit("Druckbogen/Streifen einlegen oder Ausgabe abholen!")
+		GameState.toast_message.emit("Druckbogen einlegen oder Streifen abholen!")
 		return
 
 	var avail := input_buffer.size() + (GameState.held_count if _has_held_cuttable() else 0)
@@ -243,7 +228,7 @@ func on_interact(player) -> void:
 	if not _load_next_sheet():
 		GameState.play_error_sfx()
 		pulse_feedback(Color(1.0, 0.35, 0.3))
-		GameState.toast_message.emit("Du brauchst einen Druckbogen oder Kartenstreifen!")
+		GameState.toast_message.emit("Du brauchst einen Druckbogen vom Drucktisch!")
 		return
 
 	_minigame_active = true
@@ -293,19 +278,15 @@ func _load_next_sheet() -> bool:
 func _pickup_output_strips() -> void:
 	if output_buffer.is_empty():
 		return
-	var target_type := int(output_buffer[0].get("item_type", GameState.ItemType.CARD_STRIP))
 	var taken := 0
-	while output_buffer.size() > 0 and int(output_buffer[0].get("item_type", GameState.ItemType.CARD_STRIP)) == target_type and GameState.can_pickup(target_type, 1):
+	while output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.CARD_STRIP, 1):
 		var item: Dictionary = output_buffer.pop_front()
-		GameState.add_held(target_type, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)), 0.0, item.get("cut_info", {}))
+		GameState.add_held(GameState.ItemType.CARD_STRIP, 1, float(item.get("quality", 1.0)), int(item.get("card_id", GameState.active_card_id)), 0.0, item.get("cut_info", {}))
 		taken += 1
 	if taken > 0:
 		GameState.play_pickup_sfx()
 		pulse_feedback(Color(0.3, 1.0, 0.5))
-		if target_type == GameState.ItemType.FINISHED_CARD:
-			GameState.action_feedback.emit("%d Karten aufgenommen -> zur Versandkiste!" % taken, Color(0.35, 1.0, 0.55), true)
-		else:
-			GameState.action_feedback.emit("%d Streifen aufgenommen -> nochmal schneiden oder zur Stanze!" % taken, Color(0.35, 1.0, 0.55), true)
+		GameState.action_feedback.emit("%d Streifen aufgenommen -> zur Stanze!" % taken, Color(0.35, 1.0, 0.55), true)
 		_sync_stacks()
 		_update_status_label()
 
@@ -317,31 +298,17 @@ func _reset_visuals() -> void:
 	blade_mesh.position = Vector3(-0.26, 0.47, 0.0)
 	_update_guide_color(0.0)
 	var s := GameState.get_sheet_visual_scale()
-	if _current_item_type == GameState.ItemType.CARD_STRIP:
-		var card_bm := BoxMesh.new()
-		card_bm.size = GameState.SIZE_CARD
-		strip_top.mesh = card_bm
-		strip_bottom.mesh = card_bm.duplicate()
-		strip_top.scale = Vector3.ONE
-		strip_bottom.scale = Vector3.ONE
-		var card_half_z := GameState.SIZE_CARD.z * 0.5 + 0.004
-		strip_top.position = Vector3(0.0, 0.435, -card_half_z)
-		strip_bottom.position = Vector3(0.0, 0.435, card_half_z)
-		var ctex := GameState.get_card_texture_for(_sheet_card_id)
-		GameState.apply_printed_top(strip_top, ctex)
-		GameState.apply_printed_top(strip_bottom, ctex)
-	else:
-		var strip_bm := BoxMesh.new()
-		strip_bm.size = GameState.SIZE_STRIP
-		strip_top.mesh = strip_bm
-		strip_bottom.mesh = strip_bm.duplicate()
-		strip_top.scale = Vector3(s, 1.0, s)
-		strip_bottom.scale = Vector3(s, 1.0, s)
-		var strip_half_z := GameState.SIZE_STRIP.z * s * 0.5 + 0.002
-		strip_top.position = Vector3(0.0, 0.435, -strip_half_z)
-		strip_bottom.position = Vector3(0.0, 0.435, strip_half_z)
-		GameState.apply_printed_top(strip_top, GameState.get_strip_texture_for(_sheet_card_id, 0))
-		GameState.apply_printed_top(strip_bottom, GameState.get_strip_texture_for(_sheet_card_id, 1))
+	var strip_bm := BoxMesh.new()
+	strip_bm.size = GameState.SIZE_STRIP
+	strip_top.mesh = strip_bm
+	strip_bottom.mesh = strip_bm.duplicate()
+	strip_top.scale = Vector3(s, 1.0, s)
+	strip_bottom.scale = Vector3(s, 1.0, s)
+	var strip_half_z := GameState.SIZE_STRIP.z * s * 0.5 + 0.002
+	strip_top.position = Vector3(0.0, 0.435, -strip_half_z)
+	strip_bottom.position = Vector3(0.0, 0.435, strip_half_z)
+	GameState.apply_printed_top(strip_top, GameState.get_strip_texture_for(_sheet_card_id, 0))
+	GameState.apply_printed_top(strip_bottom, GameState.get_strip_texture_for(_sheet_card_id, 1))
 
 
 func _update_guide_color(dev: float) -> void:
@@ -481,19 +448,13 @@ func _process(delta: float) -> void:
 				var item: Dictionary = input_buffer.pop_front()
 				var q := float(item.get("quality", 1.0)) + get_intern_quality_bonus()
 				var cid := int(item.get("card_id", GameState.active_card_id))
-				var in_type := int(item.get("item_type", GameState.ItemType.UNCUT_SHEET))
 				var in_cinfo: Dictionary = item.get("cut_info", {})
 				var mal_chance := GameState.get_malfunction_chance() * 0.65 * (1.0 - get_intern_jam_resist())
 				if randf() < mal_chance:
 					q = minf(q, 0.72)
-				if in_type == GameState.ItemType.CARD_STRIP:
-					var cards_out := GameState.get_cards_per_strip()
-					for _k in range(cards_out):
-						output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.FINISHED_CARD, "cut_info": in_cinfo})
-				else:
-					var strips_out := GameState.get_strips_per_sheet()
-					for _k in range(strips_out):
-						output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.CARD_STRIP})
+				var strips_out := GameState.get_strips_per_sheet()
+				for _k in range(strips_out):
+					output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.CARD_STRIP, "cut_info": in_cinfo})
 				_auto_cycles += 1
 				if _auto_cycles >= 10 and randf() < mal_chance:
 					is_jammed = true
@@ -516,41 +477,25 @@ func _complete_cut() -> void:
 	GameState.play_cut_sfx()
 	strip_top.visible = false
 	strip_bottom.visible = false
-	var is_strip_cut := _current_item_type == GameState.ItemType.CARD_STRIP
-	if is_strip_cut:
-		var ctex := GameState.get_card_texture_for(_sheet_card_id)
-		var card_sz := GameState.get_item_size(GameState.ItemType.FINISHED_CARD)
-		var cz := card_sz.z * 0.5 + 0.004
-		_spawn_phys_strip(Vector3(0.0, 0.44, -cz), ctex, Vector3(randf_range(-0.12, 0.12), 0.48, -0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), card_sz)
-		_spawn_phys_strip(Vector3(0.0, 0.44, cz), ctex, Vector3(randf_range(-0.12, 0.12), 0.48, 0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), card_sz)
-	else:
-		var strip_sz := GameState.get_item_size(GameState.ItemType.CARD_STRIP)
-		var sz_half := strip_sz.z * 0.5 + 0.002
-		_spawn_phys_strip(Vector3(0.0, 0.44, -sz_half), GameState.get_strip_texture_for(_sheet_card_id, 0), Vector3(randf_range(-0.12, 0.12), 0.48, -0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
-		_spawn_phys_strip(Vector3(0.0, 0.44, sz_half), GameState.get_strip_texture_for(_sheet_card_id, 1), Vector3(randf_range(-0.12, 0.12), 0.48, 0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
+	var strip_sz := GameState.get_item_size(GameState.ItemType.CARD_STRIP)
+	var sz_half := strip_sz.z * 0.5 + 0.002
+	_spawn_phys_strip(Vector3(0.0, 0.44, -sz_half), GameState.get_strip_texture_for(_sheet_card_id, 0), Vector3(randf_range(-0.12, 0.12), 0.48, -0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
+	_spawn_phys_strip(Vector3(0.0, 0.44, sz_half), GameState.get_strip_texture_for(_sheet_card_id, 1), Vector3(randf_range(-0.12, 0.12), 0.48, 0.45), Vector3(randf_range(-2, 2), randf_range(-3, 3), randf_range(-2, 2)), strip_sz)
 
 	var avg_dev := _deviation_accum / float(maxi(1, _deviation_samples))
 	var avg_signed := _signed_dev_accum / float(maxi(1, _deviation_samples))
 	var cut_mult := 1.20 if avg_dev < 0.025 else (1.05 if avg_dev < 0.045 else (0.70 if avg_dev > 0.075 else 0.92))
 	var final_q := clampf(_sheet_quality * cut_mult, 0.55, 1.25)
 	var cut_info := _sheet_cut_info.duplicate(true)
-	if is_strip_cut:
-		cut_info["offset_x"] = clampf(float(cut_info.get("offset_x", 0.0)) + avg_signed / 0.11, -0.55, 0.55)
-		if cut_mult < 0.95:
-			cut_info["skew_deg"] = clampf(float(cut_info.get("skew_deg", 0.0)) + avg_signed * 55.0, -14.0, 14.0)
-		var cards_out := GameState.get_cards_per_strip()
-		for _k in range(cards_out):
-			output_buffer.append({"quality": final_q, "card_id": _sheet_card_id, "item_type": GameState.ItemType.FINISHED_CARD, "cut_info": cut_info})
-	else:
-		cut_info["offset_y"] = clampf(avg_signed / 0.11, -0.45, 0.45)
-		cut_info["skew_deg"] = clampf(avg_signed * 55.0, -10.0, 10.0) if cut_mult < 0.95 else 0.0
-		var strips_out := GameState.get_strips_per_sheet()
-		for _k in range(strips_out):
-			output_buffer.append({"quality": final_q, "card_id": _sheet_card_id, "item_type": GameState.ItemType.CARD_STRIP, "cut_info": cut_info})
+	cut_info["offset_y"] = clampf(avg_signed / 0.11, -0.45, 0.45)
+	cut_info["skew_deg"] = clampf(avg_signed * 55.0, -10.0, 10.0) if cut_mult < 0.95 else 0.0
+	var strips_out := GameState.get_strips_per_sheet()
+	for _k in range(strips_out):
+		output_buffer.append({"quality": final_q, "card_id": _sheet_card_id, "item_type": GameState.ItemType.CARD_STRIP, "cut_info": cut_info})
 	_sync_stacks()
 	GameState.state_changed.emit()
-	var out_count := GameState.get_cards_per_strip() if is_strip_cut else GameState.get_strips_per_sheet()
-	var out_word := "Karten" if is_strip_cut else "Streifen"
+	var out_count := strips_out
+	var out_word := "Streifen"
 	if cut_mult < 0.9:
 		GameState.play_step_complete_sfx()
 		pulse_feedback(Color(1.0, 0.65, 0.2))
@@ -592,9 +537,8 @@ func _update_hint() -> void:
 	var avg_dev := _deviation_accum / float(maxi(1, _deviation_samples))
 	var acc_pct := clampi(int((1.0 - avg_dev / 0.12) * 100.0), 35, 100)
 	var grade := "MINT" if avg_dev < 0.025 else ("SAUBER" if avg_dev < 0.055 else "MISCUT!")
-	var is_strip_cut := _current_item_type == GameState.ItemType.CARD_STRIP
-	var step_txt := "2. Streifen in %d Karten schneiden (%d%% %s)" % [GameState.get_cards_per_strip(), acc_pct, grade] if is_strip_cut else "1. Bogen in %d Streifen schneiden (%d%% %s)" % [GameState.get_strips_per_sheet(), acc_pct, grade]
-	var done_txt := "Schnitt fertig! Karten liegen auf dem Tisch." if is_strip_cut else "Schnitt fertig! Streifen liegen auf dem Tisch."
+	var step_txt := "1. Bogen in %d Streifen schneiden (%d%% %s)" % [GameState.get_strips_per_sheet(), acc_pct, grade]
+	var done_txt := "Schnitt fertig! Streifen liegen auf dem Tisch."
 	_hud.set_minigame_state({
 		"visible": true,
 		"title": "SCHNEIDETISCH",
@@ -620,7 +564,7 @@ func conveyor_can_accept_item(data: Dictionary) -> bool:
 	if is_jammed or input_buffer.size() >= 8:
 		return false
 	var itype := int(data.get("item_type", GameState.ItemType.UNCUT_SHEET))
-	return itype == GameState.ItemType.UNCUT_SHEET or itype == GameState.ItemType.CARD_STRIP
+	return itype == GameState.ItemType.UNCUT_SHEET
 
 
 func conveyor_receive_item(data: Dictionary) -> void:

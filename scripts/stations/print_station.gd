@@ -614,6 +614,10 @@ func conveyor_can_accept() -> bool:
 	return not is_jammed and input_buffer < 8
 
 
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	return conveyor_can_accept() and int(data.get("item_type", GameState.ItemType.RAW_SHEET)) == GameState.ItemType.RAW_SHEET
+
+
 func conveyor_receive_item(_data: Dictionary) -> void:
 	conveyor_receive(1.0)
 
@@ -636,4 +640,5 @@ func conveyor_try_take() -> Dictionary:
 		"ok": true,
 		"quality": float(item.get("quality", 1.0)),
 		"card_id": int(item.get("card_id", GameState.active_card_id)),
+		"item_type": GameState.ItemType.UNCUT_SHEET,
 	}

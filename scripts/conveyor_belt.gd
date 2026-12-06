@@ -267,6 +267,7 @@ func _process(delta: float) -> void:
 					"quality": float(res.get("quality", 1.0)),
 					"card_id": pkt_cid,
 					"booster_value": float(res.get("booster_value", 0.0)),
+					"cut_info": res.get("cut_info", {}),
 				})
 
 	# Advance moving packets
@@ -283,6 +284,7 @@ func _process(delta: float) -> void:
 				"card_id": int(pkt["card_id"]),
 				"booster_value": float(pkt["booster_value"]),
 				"item_type": pkt_type,
+				"cut_info": pkt.get("cut_info", {}),
 			}
 			var target_ok: bool = true
 			if target_station.has_method("conveyor_can_accept_item"):

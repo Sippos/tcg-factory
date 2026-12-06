@@ -221,10 +221,12 @@ func on_interact(player) -> void:
 			if res.ok:
 				var ids: Array = res.get("card_ids", [])
 				var qs: Array = res.get("qualities", [])
+				var cinfos: Array = res.get("cut_infos", [])
 				for i in range(count):
 					input_buffer.append({
 						"quality": float(qs[i]) if i < qs.size() else float(res.quality),
 						"card_id": int(ids[i]) if i < ids.size() else GameState.active_card_id,
+						"cut_info": cinfos[i] if i < cinfos.size() else {},
 					})
 				GameState.play_pickup_sfx()
 				pulse_feedback(Color(0.35, 0.85, 1.0))
@@ -396,7 +398,7 @@ func on_exit_station() -> void:
 	_completing = false
 	_clear_phys_pieces()
 	if _has_strip:
-		input_buffer.push_front({"quality": _strip_quality, "card_id": _strip_card_id})
+		input_buffer.push_front({"quality": _strip_quality, "card_id": _strip_card_id, "cut_info": _strip_cut_info})
 		_has_strip = false
 		_sync_stacks()
 		_update_status_label()
@@ -482,12 +484,13 @@ func _process(delta: float) -> void:
 				var item: Dictionary = input_buffer.pop_front()
 				var q := float(item.get("quality", 1.0)) + get_intern_quality_bonus()
 				var cid := int(item.get("card_id", GameState.active_card_id))
+				var cinfo: Dictionary = item.get("cut_info", {})
 				var mal_chance := GameState.get_malfunction_chance() * 0.6 * (1.0 - get_intern_jam_resist())
 				if randf() < mal_chance:
 					q = minf(q, 0.65)
 				var cards_out := GameState.get_cards_per_strip()
 				for _k in range(cards_out):
-					output_buffer.append({"quality": q, "card_id": cid})
+					output_buffer.append({"quality": q, "card_id": cid, "cut_info": cinfo})
 				if q < 0.9:
 					GameState.record_punch_misprint(cid, cards_out)
 				_auto_cycles += 1
@@ -624,10 +627,17 @@ func conveyor_can_accept() -> bool:
 	return not is_jammed and input_buffer.size() < 8
 
 
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	if not conveyor_can_accept():
+		return false
+	return int(data.get("item_type", GameState.ItemType.CARD_STRIP)) == GameState.ItemType.CARD_STRIP
+
+
 func conveyor_receive_item(data: Dictionary) -> void:
 	input_buffer.append({
 		"quality": float(data.get("quality", 1.0)),
 		"card_id": int(data.get("card_id", GameState.active_card_id)),
+		"cut_info": data.get("cut_info", {}),
 	})
 	_sync_stacks()
 	_update_status_label()
@@ -635,7 +645,7 @@ func conveyor_receive_item(data: Dictionary) -> void:
 
 
 func conveyor_receive(quality: float) -> void:
-	conveyor_receive_item({"quality": quality, "card_id": GameState.active_card_id})
+	conveyor_receive_item({"quality": quality, "card_id": GameState.active_card_id, "item_type": GameState.ItemType.CARD_STRIP})
 
 
 func conveyor_try_take() -> Dictionary:
@@ -649,4 +659,6 @@ func conveyor_try_take() -> Dictionary:
 		"ok": true,
 		"quality": float(item.get("quality", 1.0)),
 		"card_id": int(item.get("card_id", GameState.active_card_id)),
+		"item_type": GameState.ItemType.FINISHED_CARD,
+		"cut_info": item.get("cut_info", {}),
 	}

@@ -172,12 +172,13 @@ func on_interact(_player_ref) -> void:
 		return
 	if GameState.held_type == GameState.ItemType.RAW_SHEET and GameState.held_count > 0:
 		var amt := GameState.held_count
-		GameState.consume_held(amt)
-		input_buffer += amt
-		GameState.play_pickup_sfx()
-		_sync_stacks()
-		_update_status_label()
-		pulse_feedback(Color(0.3, 0.9, 1.0))
+		var res := GameState.consume_held(GameState.ItemType.RAW_SHEET, amt)
+		if res.ok:
+			input_buffer += amt
+			GameState.play_pickup_sfx()
+			_sync_stacks()
+			_update_status_label()
+			pulse_feedback(Color(0.3, 0.9, 1.0))
 		return
 	if output_buffer.size() > 0:
 		var taken := 0
@@ -202,6 +203,10 @@ func conveyor_can_accept() -> bool:
 	return not is_jammed and input_buffer < 14
 
 
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	return conveyor_can_accept() and int(data.get("item_type", GameState.ItemType.RAW_SHEET)) == GameState.ItemType.RAW_SHEET
+
+
 func conveyor_receive_item(_data: Dictionary) -> void:
 	input_buffer += 1
 	_sync_stacks()
@@ -213,5 +218,5 @@ func conveyor_try_take() -> Dictionary:
 		var item: Dictionary = output_buffer.pop_front()
 		_sync_stacks()
 		_update_status_label()
-		return {"ok": true, "quality": float(item.get("quality", 1.0)), "card_id": int(item.get("card_id", GameState.active_card_id))}
+		return {"ok": true, "quality": float(item.get("quality", 1.0)), "card_id": int(item.get("card_id", GameState.active_card_id)), "item_type": GameState.ItemType.UNCUT_SHEET}
 	return {"ok": false}

@@ -337,6 +337,10 @@ func conveyor_can_accept() -> bool:
 	return input_buffer.size() < 8
 
 
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	return conveyor_can_accept() and int(data.get("item_type", GameState.ItemType.FINISHED_CARD)) == GameState.ItemType.FINISHED_CARD
+
+
 func conveyor_receive_item(item: Dictionary) -> void:
 	if input_buffer.size() < 8:
 		input_buffer.append({"card_id": int(item.get("card_id", GameState.active_card_id)), "quality": float(item.get("quality", 1.0))})
@@ -348,4 +352,4 @@ func conveyor_try_take() -> Dictionary:
 		return {"ok": false}
 	var item: Dictionary = output_buffer.pop_front()
 	_refresh_visuals()
-	return {"ok": true, "quality": float(item["quality"]), "card_id": int(item["card_id"])}
+	return {"ok": true, "quality": float(item["quality"]), "card_id": int(item["card_id"]), "item_type": GameState.ItemType.FINISHED_CARD}

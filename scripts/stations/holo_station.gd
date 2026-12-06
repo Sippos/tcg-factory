@@ -193,7 +193,7 @@ func on_interact(_player_ref) -> void:
 		while input_buffer.size() > 0 and output_buffer.size() < 24:
 			var item: Dictionary = input_buffer.pop_front()
 			var mult := 1.85 if GameState.booster_foil else 1.60
-			item["quality"] = minf(2.6, float(item.get("quality", 1.0)) * mult)
+			item["quality"] = minf(2.6, maxf(1.5, float(item.get("quality", 1.0)) * mult))
 			output_buffer.append(item)
 			processed += 1
 		if processed > 0:
@@ -236,7 +236,7 @@ func _process(delta: float) -> void:
 		_auto_timer = 0.0
 		var item: Dictionary = input_buffer.pop_front()
 		var mult := 1.85 if GameState.booster_foil else 1.60
-		item["quality"] = minf(2.6 + get_intern_quality_bonus(), float(item.get("quality", 1.0)) * mult + get_intern_quality_bonus())
+		item["quality"] = minf(2.6 + get_intern_quality_bonus(), maxf(1.5, float(item.get("quality", 1.0)) * mult + get_intern_quality_bonus()))
 		output_buffer.append(item)
 		GameState.mark_binder(int(item.get("card_id", GameState.active_card_id)), "holo")
 		GameState.record_holo_stamped(1)
@@ -254,6 +254,10 @@ func conveyor_can_accept() -> bool:
 	return visible and input_buffer.size() < 16
 
 
+func conveyor_can_accept_item(data: Dictionary) -> bool:
+	return conveyor_can_accept() and int(data.get("item_type", GameState.ItemType.FINISHED_CARD)) == GameState.ItemType.FINISHED_CARD
+
+
 func conveyor_receive_item(data: Dictionary) -> void:
 	input_buffer.append({
 		"quality": float(data.get("quality", 1.0)),
@@ -268,5 +272,5 @@ func conveyor_try_take() -> Dictionary:
 		var item: Dictionary = output_buffer.pop_front()
 		_sync_stacks()
 		_update_status_label()
-		return {"ok": true, "quality": float(item["quality"]), "card_id": int(item["card_id"])}
+		return {"ok": true, "quality": float(item["quality"]), "card_id": int(item["card_id"]), "item_type": GameState.ItemType.FINISHED_CARD}
 	return {"ok": false}

@@ -254,6 +254,8 @@ func conveyor_can_accept() -> bool:
 
 
 func conveyor_can_accept_item(data: Dictionary) -> bool:
+	if int(data.get("item_type", GameState.ItemType.FINISHED_CARD)) != GameState.ItemType.FINISHED_CARD:
+		return false
 	var cid := int(data.get("card_id", GameState.active_card_id))
 	var q := float(data.get("quality", 1.0))
 	if GameState.is_card_holo_or_rare(cid, q):
@@ -288,5 +290,6 @@ func conveyor_try_take() -> Dictionary:
 	return {
 		"ok": true,
 		"quality": 1.0,
+		"item_type": GameState.ItemType.BOOSTER_PACK,
 		"booster_value": float(pack.get("booster_value", 25.0)),
 	}
