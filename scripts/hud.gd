@@ -133,7 +133,7 @@ var _build_demolish_active: bool = false
 var _build_cursor_unlocked: bool = false
 var _build_target_has: bool = false
 var _build_target_name: String = ""
-var _intern_btn: Button
+var _upgrade_intern_tab_btn: Button
 var _intern_panel: PanelContainer
 var _intern_header_lbl: Label
 var _intern_reroll_btn: Button
@@ -189,6 +189,8 @@ func _ready() -> void:
 	GameState.finale_reached.connect(_on_finale_reached)
 	GameState.settings_changed.connect(_on_settings_changed)
 	GameState.interns_changed.connect(_refresh_intern_panel)
+	if get_viewport() != null:
+		get_viewport().size_changed.connect(_layout_build_edit_panel)
 	NetworkManager.room_updated.connect(_refresh_coop_panel)
 	NetworkManager.connection_changed.connect(func(_c): _refresh_coop_panel())
 	NetworkManager.room_error.connect(_on_coop_error)
@@ -829,19 +831,6 @@ func _build_touch_controls(root: Control) -> void:
 	)
 	root.add_child(_touch_build_btn)
 
-	# Top-right Team / Praktikanten button
-	_intern_btn = Button.new()
-	_intern_btn.text = "TEAM [P]"
-	_intern_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_intern_btn.offset_left = -336
-	_intern_btn.offset_right = -234
-	_intern_btn.offset_top = 16
-	_intern_btn.offset_bottom = 52
-	_intern_btn.theme_type_variation = &"SecondaryOutlineButton"
-	_intern_btn.visible = true
-	_intern_btn.pressed.connect(toggle_intern_panel)
-	root.add_child(_intern_btn)
-
 	# Top-right Vacuum toggle button (FPS, when unlocked)
 	_touch_vacuum_btn = Button.new()
 	_touch_vacuum_btn.text = "SAUGER"
@@ -992,9 +981,6 @@ func on_player_mode_changed(new_mode: int) -> void:
 	if _touch_build_btn != null:
 		_touch_build_btn.visible = (new_mode == PlayerScript.Mode.FPS or is_build)
 		_touch_build_btn.text = "Fertig" if is_build else "Bau [B]"
-	if _intern_btn != null:
-		_intern_btn.visible = (new_mode == PlayerScript.Mode.FPS or new_mode == PlayerScript.Mode.UI_MENU)
-		_intern_btn.text = "TEAM (%d)" % GameState.hired_interns.size()
 	if _touch_vacuum_btn != null:
 		_touch_vacuum_btn.visible = _touch_enabled and new_mode == PlayerScript.Mode.FPS and GameState.vacuum_collector
 		_touch_vacuum_btn.text = "Sauger: AN" if vac_eq else "Sauger"
@@ -1013,18 +999,7 @@ func on_player_mode_changed(new_mode: int) -> void:
 	if _build_edit_panel != null:
 		_build_edit_panel.visible = is_build
 		if is_build:
-			if _touch_enabled:
-				_build_edit_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-				_build_edit_panel.offset_left = 190
-				_build_edit_panel.offset_right = -16
-			else:
-				var vw := get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0
-				var half_w := clampf((vw - 40.0) * 0.5, 300.0, 440.0)
-				_build_edit_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-				_build_edit_panel.offset_left = -half_w
-				_build_edit_panel.offset_right = half_w
-			_build_edit_panel.offset_top = -216
-			_build_edit_panel.offset_bottom = -14
+			_layout_build_edit_panel()
 			if _build_cursor_btn != null:
 				_build_cursor_btn.visible = not GameState.is_touch_controls()
 			_refresh_build_dock()
@@ -1106,13 +1081,13 @@ func _build_upgrade_panel(root: Control) -> void:
 	tab_pre_btn.theme_type_variation = &"SecondaryOutlineButton"
 	tab_row.add_child(tab_pre_btn)
 
-	var tab_intern_btn := Button.new()
-	tab_intern_btn.text = "PRAKTIKANTEN [P]"
-	tab_intern_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab_intern_btn.custom_minimum_size = Vector2(0, 34)
-	tab_intern_btn.theme_type_variation = &"SecondaryOutlineButton"
-	tab_intern_btn.pressed.connect(open_intern_panel)
-	tab_row.add_child(tab_intern_btn)
+	_upgrade_intern_tab_btn = Button.new()
+	_upgrade_intern_tab_btn.text = "TEAM (%d) [P]" % GameState.hired_interns.size()
+	_upgrade_intern_tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_upgrade_intern_tab_btn.custom_minimum_size = Vector2(0, 34)
+	_upgrade_intern_tab_btn.theme_type_variation = &"SecondaryOutlineButton"
+	_upgrade_intern_tab_btn.pressed.connect(open_intern_panel)
+	tab_row.add_child(_upgrade_intern_tab_btn)
 
 	_upgrade_tab_scroll = ScrollContainer.new()
 	_upgrade_tab_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1736,22 +1711,44 @@ func set_placement_hint(text: String, can_rotate: bool) -> void:
 		_place_confirm_btn.text = "Platzieren [E]" if can_rotate else "Setzen [E]"
 
 
+func _layout_build_edit_panel() -> void:
+	if _build_edit_panel == null:
+		return
+	var vrect := get_viewport().get_visible_rect() if get_viewport() != null else Rect2(0, 0, 1280, 720)
+	var vw := vrect.size.x if vrect.size.x > 0.0 else 1280.0
+	var vh := vrect.size.y if vrect.size.y > 0.0 else 720.0
+	var panel_h := clampf(vh * 0.34, 196.0, 224.0)
+	if _touch_enabled:
+		var left_pad := 184.0 if vw >= 760.0 else 16.0
+		_build_edit_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_build_edit_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_build_edit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_build_edit_panel.offset_left = left_pad
+		_build_edit_panel.offset_right = -16.0
+	else:
+		var panel_w := clampf(vw - 32.0, 320.0, 860.0)
+		var half_w := panel_w * 0.5
+		_build_edit_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_build_edit_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_build_edit_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_build_edit_panel.offset_left = -half_w
+		_build_edit_panel.offset_right = half_w
+	_build_edit_panel.offset_bottom = -12.0
+	_build_edit_panel.offset_top = -12.0 - panel_h
+
+
 func _build_build_edit_panel(root: Control) -> void:
 	_build_edit_panel = PanelContainer.new()
-	_build_edit_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_build_edit_panel.offset_left = -430
-	_build_edit_panel.offset_right = 430
-	_build_edit_panel.offset_top = -216
-	_build_edit_panel.offset_bottom = -14
 	_build_edit_panel.visible = false
 	_build_edit_panel.theme_type_variation = &"SlateHudPanel"
 	root.add_child(_build_edit_panel)
+	_layout_build_edit_panel()
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
 	_build_edit_panel.add_child(vbox)
 
-	# Top row: target status + quick edit/demolish/cursor/done actions
+	# Top row: target status + quick mode/done actions
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(top_row)
@@ -1763,36 +1760,9 @@ func _build_build_edit_panel(root: Control) -> void:
 	_build_edit_label.add_theme_font_size_override("font_size", 13)
 	top_row.add_child(_build_edit_label)
 
-	_build_move_btn = Button.new()
-	_build_move_btn.text = "Bewegen [E]"
-	_build_move_btn.custom_minimum_size = Vector2(104, 32)
-	_build_move_btn.theme_type_variation = &"SecondaryOutlineButton"
-	_build_move_btn.pressed.connect(func():
-		if _player != null:
-			_player.move_hovered_object()
-	)
-	top_row.add_child(_build_move_btn)
-
-	_build_replace_btn = Button.new()
-	_build_replace_btn.text = "Ersetzen"
-	_build_replace_btn.custom_minimum_size = Vector2(82, 32)
-	_build_replace_btn.theme_type_variation = &"SecondaryOutlineButton"
-	_build_replace_btn.pressed.connect(_open_replace_picker)
-	top_row.add_child(_build_replace_btn)
-
-	_build_sell_btn = Button.new()
-	_build_sell_btn.text = "Verkaufen [X]"
-	_build_sell_btn.custom_minimum_size = Vector2(118, 32)
-	_build_sell_btn.theme_type_variation = &"SecondaryOutlineButton"
-	_build_sell_btn.pressed.connect(func():
-		if _player != null:
-			_player.sell_hovered_object()
-	)
-	top_row.add_child(_build_sell_btn)
-
 	_build_demolish_btn = Button.new()
 	_build_demolish_btn.text = "Abriss [Q]"
-	_build_demolish_btn.custom_minimum_size = Vector2(96, 32)
+	_build_demolish_btn.custom_minimum_size = Vector2(0, 28)
 	_build_demolish_btn.theme_type_variation = &"UtilityFlatButton"
 	_build_demolish_btn.pressed.connect(func():
 		if _player != null and _player.has_method("toggle_demolish_mode"):
@@ -1802,7 +1772,7 @@ func _build_build_edit_panel(root: Control) -> void:
 
 	_build_cursor_btn = Button.new()
 	_build_cursor_btn.text = "Maus [TAB]"
-	_build_cursor_btn.custom_minimum_size = Vector2(92, 32)
+	_build_cursor_btn.custom_minimum_size = Vector2(0, 28)
 	_build_cursor_btn.theme_type_variation = &"UtilityFlatButton"
 	_build_cursor_btn.pressed.connect(func():
 		if _player != null and _player.has_method("toggle_build_cursor"):
@@ -1812,7 +1782,7 @@ func _build_build_edit_panel(root: Control) -> void:
 
 	var done_btn := Button.new()
 	done_btn.text = "Fertig [B]"
-	done_btn.custom_minimum_size = Vector2(86, 32)
+	done_btn.custom_minimum_size = Vector2(0, 28)
 	done_btn.theme_type_variation = &"PrimaryStampButton"
 	done_btn.pressed.connect(func():
 		if _player != null:
@@ -1820,9 +1790,10 @@ func _build_build_edit_panel(root: Control) -> void:
 	)
 	top_row.add_child(done_btn)
 
-	# Middle row: Category tabs + Skill-Tree shortcut
-	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 6)
+	# Middle row: Category tabs + target actions + Skill-Tree shortcut (wraps cleanly on narrow frames)
+	var tab_row := HFlowContainer.new()
+	tab_row.add_theme_constant_override("h_separation", 6)
+	tab_row.add_theme_constant_override("v_separation", 4)
 	vbox.add_child(tab_row)
 
 	_build_dock_tabs.clear()
@@ -1830,19 +1801,42 @@ func _build_build_edit_panel(root: Control) -> void:
 	for i in range(tab_names.size()):
 		var tbtn := Button.new()
 		tbtn.text = tab_names[i]
-		tbtn.custom_minimum_size = Vector2(126, 30)
+		tbtn.custom_minimum_size = Vector2(0, 28)
 		tbtn.theme_type_variation = &"PrimaryStampButton" if i == 0 else &"SecondaryOutlineButton"
 		tbtn.pressed.connect(_select_build_dock_tab.bind(i))
 		tab_row.add_child(tbtn)
 		_build_dock_tabs.append(tbtn)
 
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tab_row.add_child(spacer)
+	_build_move_btn = Button.new()
+	_build_move_btn.text = "Bewegen [E]"
+	_build_move_btn.custom_minimum_size = Vector2(0, 28)
+	_build_move_btn.theme_type_variation = &"SecondaryOutlineButton"
+	_build_move_btn.pressed.connect(func():
+		if _player != null:
+			_player.move_hovered_object()
+	)
+	tab_row.add_child(_build_move_btn)
+
+	_build_replace_btn = Button.new()
+	_build_replace_btn.text = "Ersetzen"
+	_build_replace_btn.custom_minimum_size = Vector2(0, 28)
+	_build_replace_btn.theme_type_variation = &"SecondaryOutlineButton"
+	_build_replace_btn.pressed.connect(_open_replace_picker)
+	tab_row.add_child(_build_replace_btn)
+
+	_build_sell_btn = Button.new()
+	_build_sell_btn.text = "Verkaufen [X]"
+	_build_sell_btn.custom_minimum_size = Vector2(0, 28)
+	_build_sell_btn.theme_type_variation = &"SecondaryOutlineButton"
+	_build_sell_btn.pressed.connect(func():
+		if _player != null:
+			_player.sell_hovered_object()
+	)
+	tab_row.add_child(_build_sell_btn)
 
 	var full_tree_btn := Button.new()
-	full_tree_btn.text = "Skill-Tree & Prestige"
-	full_tree_btn.custom_minimum_size = Vector2(150, 30)
+	full_tree_btn.text = "Skill-Tree"
+	full_tree_btn.custom_minimum_size = Vector2(0, 28)
 	full_tree_btn.theme_type_variation = &"UtilityFlatButton"
 	full_tree_btn.pressed.connect(func():
 		if _player != null and _player.mode == PlayerScript.Mode.BUILD_EDIT:
@@ -1853,7 +1847,8 @@ func _build_build_edit_panel(root: Control) -> void:
 
 	# Bottom row: Horizontal scrollable hotbar of buildable machines & upgrades
 	_build_dock_scroll = ScrollContainer.new()
-	_build_dock_scroll.custom_minimum_size = Vector2(0, 102)
+	_build_dock_scroll.custom_minimum_size = Vector2(0, 96)
+	_build_dock_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_build_dock_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_build_dock_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_build_dock_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3265,8 +3260,8 @@ func _refresh_stats() -> void:
 
 	if _build_edit_panel != null and _build_edit_panel.visible:
 		_refresh_build_dock()
-	if _intern_btn != null:
-		_intern_btn.text = "TEAM (%d)" % GameState.hired_interns.size()
+	if _upgrade_intern_tab_btn != null:
+		_upgrade_intern_tab_btn.text = "TEAM (%d) [P]" % GameState.hired_interns.size()
 	if _intern_panel != null and _intern_panel.visible:
 		_refresh_intern_panel()
 
@@ -3604,6 +3599,25 @@ func _build_intern_panel(root: Control) -> void:
 	close_btn.theme_type_variation = &"UtilityFlatButton"
 	close_btn.pressed.connect(close_upgrade_panel)
 	hdr_row.add_child(close_btn)
+
+	var intern_tab_row := HBoxContainer.new()
+	intern_tab_row.add_theme_constant_override("separation", 8)
+	outer.add_child(intern_tab_row)
+
+	var back_upg_btn := Button.new()
+	back_upg_btn.text = "SKILL-TREE & PRESTIGE"
+	back_upg_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back_upg_btn.custom_minimum_size = Vector2(0, 32)
+	back_upg_btn.theme_type_variation = &"SecondaryOutlineButton"
+	back_upg_btn.pressed.connect(open_upgrade_panel)
+	intern_tab_row.add_child(back_upg_btn)
+
+	var active_team_btn := Button.new()
+	active_team_btn.text = "TEAM / PRAKTIKANTEN"
+	active_team_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	active_team_btn.custom_minimum_size = Vector2(0, 32)
+	active_team_btn.theme_type_variation = &"PrimaryStampButton"
+	intern_tab_row.add_child(active_team_btn)
 
 	var cand_title := Label.new()
 	cand_title.text = "BEWERBER-POOL (Kaufen oder neu würfeln)"
