@@ -1717,7 +1717,7 @@ func _layout_build_edit_panel() -> void:
 	var vrect := get_viewport().get_visible_rect() if get_viewport() != null else Rect2(0, 0, 1280, 720)
 	var vw := vrect.size.x if vrect.size.x > 0.0 else 1280.0
 	var vh := vrect.size.y if vrect.size.y > 0.0 else 720.0
-	var panel_h := clampf(vh * 0.34, 196.0, 224.0)
+	var panel_h := clampf(vh * 0.28, 178.0, 210.0)
 	if _touch_enabled:
 		var left_pad := 184.0 if vw >= 760.0 else 16.0
 		_build_edit_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -1726,7 +1726,7 @@ func _layout_build_edit_panel() -> void:
 		_build_edit_panel.offset_left = left_pad
 		_build_edit_panel.offset_right = -16.0
 	else:
-		var panel_w := clampf(vw - 32.0, 320.0, 860.0)
+		var panel_w := clampf(vw - 32.0, 320.0, 880.0)
 		var half_w := panel_w * 0.5
 		_build_edit_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		_build_edit_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1740,6 +1740,7 @@ func _layout_build_edit_panel() -> void:
 func _build_build_edit_panel(root: Control) -> void:
 	_build_edit_panel = PanelContainer.new()
 	_build_edit_panel.visible = false
+	_build_edit_panel.clip_contents = true
 	_build_edit_panel.theme_type_variation = &"SlateHudPanel"
 	root.add_child(_build_edit_panel)
 	_layout_build_edit_panel()
@@ -1847,7 +1848,7 @@ func _build_build_edit_panel(root: Control) -> void:
 
 	# Bottom row: Horizontal scrollable hotbar of buildable machines & upgrades
 	_build_dock_scroll = ScrollContainer.new()
-	_build_dock_scroll.custom_minimum_size = Vector2(0, 96)
+	_build_dock_scroll.custom_minimum_size = Vector2(0, 76)
 	_build_dock_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_build_dock_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_build_dock_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -1855,6 +1856,7 @@ func _build_build_edit_panel(root: Control) -> void:
 	vbox.add_child(_build_dock_scroll)
 
 	_build_dock_grid = HBoxContainer.new()
+	_build_dock_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_build_dock_grid.add_theme_constant_override("separation", 6)
 	_build_dock_scroll.add_child(_build_dock_grid)
 
@@ -1936,30 +1938,80 @@ func _refresh_build_dock() -> void:
 				count_tag = " (%d/%d)" % [lvl_info.x, lvl_info.y]
 
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(154, 88)
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 11)
-		btn.icon = _get_ui_sprite(id)
-		btn.expand_icon = true
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(182, 68)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn.text = ""
 		btn.theme_type_variation = &"SecondaryOutlineButton"
 
+		var sub_text := ""
+		var sub_color := Color(0.95, 0.88, 0.55)
 		if not GameState.is_upgrade_unlocked(id):
-			var req := GameState.get_upgrade_requirement_text(id)
-			btn.text = "%s%s%s\n[%s]" % [hk_prefix, base_label, count_tag, req]
+			sub_text = GameState.get_upgrade_requirement_text(id)
+			sub_color = Color(0.72, 0.76, 0.84)
 			btn.disabled = true
 			btn.modulate = Color(0.72, 0.75, 0.82)
 		elif GameState.is_upgrade_maxed(id):
-			btn.text = "%s%s%s\n[MAX]" % [hk_prefix, base_label, count_tag]
+			sub_text = "MAX"
+			sub_color = Color(0.45, 1.0, 0.62)
 			btn.disabled = true
-			btn.modulate = Color(0.45, 1.0, 0.62)
+			btn.modulate = Color(0.65, 1.0, 0.78)
 		else:
 			var cost := GameState.get_upgrade_cost(id)
-			var price_str := ("%.0f €/Feld" % cost) if id == "buy_conveyor" else ("%.0f €" % cost)
-			btn.text = "%s%s%s\n%s" % [hk_prefix, base_label, count_tag, price_str]
+			sub_text = ("%.0f €/Feld" % cost) if id == "buy_conveyor" else ("%.0f €" % cost)
 			var can_buy := GameState.can_buy_upgrade(id)
 			btn.disabled = not can_buy
-			btn.modulate = Color(1.0, 0.94, 0.65) if can_buy else Color(0.75, 0.78, 0.84)
+			sub_color = Color(1.0, 0.92, 0.45) if can_buy else Color(0.75, 0.78, 0.84)
+			btn.modulate = Color(1.0, 0.96, 0.78) if can_buy else Color(0.78, 0.80, 0.86)
+
+		var card_margin := MarginContainer.new()
+		card_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+		card_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_margin.add_theme_constant_override("margin_left", 8)
+		card_margin.add_theme_constant_override("margin_right", 8)
+		card_margin.add_theme_constant_override("margin_top", 6)
+		card_margin.add_theme_constant_override("margin_bottom", 6)
+		btn.add_child(card_margin)
+
+		var card_hbox := HBoxContainer.new()
+		card_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_hbox.add_theme_constant_override("separation", 8)
+		card_margin.add_child(card_hbox)
+
+		var tex := _get_ui_sprite(id)
+		if tex != null:
+			var icon_rect := TextureRect.new()
+			icon_rect.texture = tex
+			icon_rect.custom_minimum_size = Vector2(36, 36)
+			icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card_hbox.add_child(icon_rect)
+
+		var text_vbox := VBoxContainer.new()
+		text_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		text_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text_vbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		text_vbox.add_theme_constant_override("separation", 2)
+		card_hbox.add_child(text_vbox)
+
+		var title_lbl := Label.new()
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_lbl.text = "%s%s%s" % [hk_prefix, base_label, count_tag]
+		title_lbl.clip_text = true
+		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title_lbl.add_theme_font_size_override("font_size", 12)
+		title_lbl.add_theme_color_override("font_color", Color(0.96, 0.97, 0.99))
+		text_vbox.add_child(title_lbl)
+
+		var sub_lbl := Label.new()
+		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sub_lbl.text = sub_text
+		sub_lbl.clip_text = true
+		sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		sub_lbl.add_theme_font_size_override("font_size", 11)
+		sub_lbl.add_theme_color_override("font_color", sub_color)
+		text_vbox.add_child(sub_lbl)
 
 		btn.pressed.connect(_on_upgrade_pressed.bind(id))
 		_build_dock_grid.add_child(btn)
