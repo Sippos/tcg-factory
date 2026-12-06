@@ -3481,11 +3481,17 @@ func _refresh_stats() -> void:
 	if _last_money >= 0.0 and GameState.money > _last_money:
 		_pop_control(_money_label)
 	_last_money = GameState.money
+	var roll_cap := maxi(1, GameState.get_jumbo_roll_capacity())
+	var roll_ratio := clampf(float(GameState.jumbo_roll_remaining) / float(roll_cap), 0.0, 1.0)
 	if _paper_roll_label != null:
-		_paper_roll_label.text = GameState.format_meters(GameState.jumbo_roll_remaining)
+		_paper_roll_label.text = "Rolle #%d: %s / %s (%d%%)" % [
+			GameState.total_jumbo_rolls_finished + 1,
+			GameState.format_meters(GameState.jumbo_roll_remaining),
+			GameState.format_meters(roll_cap),
+			int(round(roll_ratio * 100.0)),
+		]
 	if _paper_roll_bar != null:
-		var ratio := clampf(float(GameState.jumbo_roll_remaining) / float(GameState.JUMBO_ROLL_CAPACITY), 0.0, 1.0)
-		_paper_roll_bar.value = ratio * 100.0
+		_paper_roll_bar.value = roll_ratio * 100.0
 
 	if _build_edit_panel != null and _build_edit_panel.visible:
 		_refresh_build_dock()
@@ -3952,27 +3958,55 @@ func _refresh_intern_panel() -> void:
 		return
 
 	var stations: Array = []
+	var all_placed: Array = []
 	if GameState.world_node != null and GameState.world_node.has_method("get_workable_stations"):
 		stations = GameState.world_node.get_workable_stations()
+	if GameState.world_node != null and GameState.world_node.has_method("get_all_placed_stations"):
+		all_placed = GameState.world_node.get_all_placed_stations()
+
+	var placed_counts := {}
+	for ps in all_placed:
+		var pn := str(ps.station_name) if "station_name" in ps else "Station"
+		placed_counts[pn] = int(placed_counts.get(pn, 0)) + 1
+	var placed_seen := {}
+	var placed_labels := {}
+	for ps in all_placed:
+		var pn := str(ps.station_name) if "station_name" in ps else "Station"
+		placed_seen[pn] = int(placed_seen.get(pn, 0)) + 1
+		placed_labels[ps] = ("%s #%d" % [pn, int(placed_seen[pn])]) if int(placed_counts.get(pn, 1)) > 1 else pn
+
+	var valid_sources: Array = []
+	if GameState.world_node != null and GameState.world_node.has_method("is_valid_conveyor_source"):
+		for ps in all_placed:
+			if GameState.world_node.is_valid_conveyor_source(ps):
+				valid_sources.append(ps)
 
 	for it in GameState.hired_interns:
 		var iid := str(it.get("id", ""))
 		var rarity := str(it.get("rarity", "Azubi"))
 		var col := GameState.get_intern_rarity_color(rarity)
+		var active_route := GameState.get_runner_route_for_intern(iid)
+		var is_runner := not active_route.is_empty()
 
 		var row := PanelContainer.new()
 		row.theme_type_variation = &"HudLedgerPanel"
 		_intern_roster_vb.add_child(row)
 
+		var row_vb := VBoxContainer.new()
+		row_vb.add_theme_constant_override("separation", 5)
+		row.add_child(row_vb)
+
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 8)
-		row.add_child(hb)
+		row_vb.add_child(hb)
 
 		var info_lbl := Label.new()
 		info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info_lbl.text = "%s (%s) — %.2fx Tempo | +%d%% Qual. | %d%% Schutz" % [
+		var role_tag := " [LÄUFER]" if is_runner else ""
+		info_lbl.text = "%s (%s)%s — %.2fx Tempo | +%d%% Qual. | %d%% Schutz" % [
 			str(it.get("name", "Praktikant")),
 			rarity,
+			role_tag,
 			float(it.get("speed_mult", 1.0)),
 			int(round(float(it.get("quality_bonus", 0.0)) * 100.0)),
 			int(round(float(it.get("jam_resist", 0.0)) * 100.0)),
@@ -3983,7 +4017,7 @@ func _refresh_intern_panel() -> void:
 
 		var st_opt := OptionButton.new()
 		st_opt.custom_minimum_size = Vector2(210, 30)
-		st_opt.add_item("— Frei (Bank) —")
+		st_opt.add_item("— Läufer aktiv (Bank) —" if is_runner else "— Frei (Bank) —")
 		var selected_idx := 0
 		var st_refs: Array = [null]
 		var name_counts := {}
@@ -4026,3 +4060,69 @@ func _refresh_intern_panel() -> void:
 			_refresh_intern_panel()
 		)
 		hb.add_child(fire_btn)
+
+		if valid_sources.size() > 0:
+			var route_hb := HBoxContainer.new()
+			route_hb.add_theme_constant_override("separation", 6)
+			row_vb.add_child(route_hb)
+
+			var r_lbl := Label.new()
+			r_lbl.text = "Läufer-Route:"
+			r_lbl.add_theme_font_size_override("font_size", 11)
+			r_lbl.add_theme_color_override("font_color", Color(0.70, 0.78, 0.88))
+			route_hb.add_child(r_lbl)
+
+			var src_opt := OptionButton.new()
+			src_opt.custom_minimum_size = Vector2(165, 26)
+			var src_sel := 0
+			for si in range(valid_sources.size()):
+				var vs: Node3D = valid_sources[si]
+				src_opt.add_item(str(placed_labels.get(vs, "Start")))
+				if is_runner and active_route.get("src", null) == vs:
+					src_sel = si
+			src_opt.selected = src_sel
+			route_hb.add_child(src_opt)
+
+			var arrow_lbl := Label.new()
+			arrow_lbl.text = "->"
+			arrow_lbl.add_theme_font_size_override("font_size", 12)
+			route_hb.add_child(arrow_lbl)
+
+			var dst_opt := OptionButton.new()
+			dst_opt.custom_minimum_size = Vector2(165, 26)
+			var dst_refs: Array = []
+			var populate_dst := func(src_idx: int):
+				dst_opt.clear()
+				dst_refs.clear()
+				if src_idx < 0 or src_idx >= valid_sources.size():
+					return
+				var src_node: Node3D = valid_sources[src_idx]
+				var d_sel := 0
+				for ps in all_placed:
+					if GameState.world_node.is_valid_conveyor_pair(src_node, ps):
+						if is_runner and active_route.get("dst", null) == ps:
+							d_sel = dst_refs.size()
+						dst_opt.add_item(str(placed_labels.get(ps, "Ziel")))
+						dst_refs.append(ps)
+				if dst_refs.is_empty():
+					dst_opt.add_item("— Kein Ziel —")
+				else:
+					dst_opt.selected = d_sel
+			populate_dst.call(src_sel)
+			src_opt.item_selected.connect(func(new_si: int):
+				populate_dst.call(new_si)
+			)
+			route_hb.add_child(dst_opt)
+
+			var route_btn := Button.new()
+			route_btn.text = "Route aktiv ✓" if is_runner else "Als Läufer starten"
+			route_btn.custom_minimum_size = Vector2(138, 26)
+			route_btn.theme_type_variation = &"PositiveActionButton" if is_runner else &"UtilityFlatButton"
+			route_btn.pressed.connect(func():
+				var s_i := src_opt.selected
+				var d_i := dst_opt.selected
+				if s_i >= 0 and s_i < valid_sources.size() and d_i >= 0 and d_i < dst_refs.size():
+					GameState.assign_intern_route(iid, valid_sources[s_i], dst_refs[d_i])
+					_refresh_intern_panel()
+			)
+			route_hb.add_child(route_btn)

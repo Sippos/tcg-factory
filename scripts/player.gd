@@ -2,6 +2,7 @@ extends CharacterBody3D
 
 const StationBase = preload("res://scripts/station_base.gd")
 const Craft3DRigScript = preload("res://scripts/craft_3d_rig.gd")
+const ThrownItemScript = preload("res://scripts/thrown_item.gd")
 
 @export var move_speed: float = 4.6
 @export var mouse_sensitivity: float = 0.0022
@@ -430,6 +431,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if GameState.held_type == GameState.ItemType.BOOSTER_PACK and GameState.held_count > 0:
 			if _hud != null and _hud.has_method("open_held_booster_pack"):
 				_hud.open_held_booster_pack()
+		return
+
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G and mode == Mode.FPS:
+		throw_held_item()
 		return
 
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -1292,3 +1297,36 @@ func _update_held_visual() -> void:
 		else:
 			m.position = Vector3(offset * 0.006, float(i) * 0.007, offset * 0.006)
 			m.rotation_degrees = Vector3(0.0, offset * 2.5, 0.0)
+
+
+func throw_held_item() -> void:
+	if GameState.held_type == GameState.ItemType.NONE or GameState.held_count <= 0:
+		return
+	if GameState.world_node == null:
+		return
+	var t := GameState.held_type
+	var res := GameState.consume_held(t, 1)
+	if not res.get("ok", false):
+		return
+	var q: float = float(res.get("quality", 1.0))
+	var cid: int = int(res.get("card_id", GameState.active_card_id))
+	var cuts: Array = res.get("cut_infos", [])
+	var cinfo: Dictionary = cuts[0] if cuts.size() > 0 else {}
+	var slots_arr: Array = res.get("card_slots", [])
+	var slots: Array = slots_arr[0] if slots_arr.size() > 0 else []
+	var bvals: Array = res.get("booster_values", [])
+	var bval: float = float(bvals[0]) if bvals.size() > 0 else 0.0
+	var packs_arr: Array = res.get("pack_cards", [])
+	var pcards: Array = packs_arr[0] if packs_arr.size() > 0 else []
+
+	var aim := -camera.global_transform.basis.z.normalized()
+	var spawn_pos := camera.global_position + aim * 0.65 + Vector3(0.0, -0.12, 0.0)
+	var vel := aim * 8.6 + Vector3(0.0, 2.7, 0.0)
+
+	var proj := ThrownItemScript.new()
+	proj.setup(t, q, cid, vel, cinfo, slots, bval, pcards)
+	proj.position = spawn_pos
+	GameState.world_node.add_child(proj)
+	_fp_action_pulse = 1.0
+	GameState.play_pickup_sfx()
+	NetworkManager.request_sync_soon()

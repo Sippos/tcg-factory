@@ -56,6 +56,7 @@ signal finale_reached
 signal overdrive_changed(active: bool)
 signal truck_state_changed(phase: String, count: int, earned: float)
 signal interns_changed
+signal jumbo_roll_completed(new_tier: int, bonus: float)
 
 var money: float = 0.0
 var total_cards_sold: int = 0
@@ -75,8 +76,16 @@ var truck_timer: float = 0.0
 var truck_phase: String = "idle" # "idle", "arriving", "loading", "departing"
 var truck_phase_timer: float = 0.0
 
-const JUMBO_ROLL_CAPACITY: int = 1000000000
-var jumbo_roll_remaining: int = 1000000000
+const JUMBO_ROLL_BASE_METERS: int = 1000
+const JUMBO_ROLL_TIERS: Array[Dictionary] = [
+	{"name": "Standard-Kraftrolle", "paper_col": Color(0.96, 0.95, 0.90), "edge_col": Color(0.86, 0.84, 0.76), "bonus": 250.0},
+	{"name": "Profi-Satinrolle", "paper_col": Color(0.90, 0.95, 1.0), "edge_col": Color(0.64, 0.78, 0.94), "bonus": 2000.0},
+	{"name": "Gold-Foil-Rolle", "paper_col": Color(1.0, 0.90, 0.52), "edge_col": Color(0.86, 0.64, 0.14), "bonus": 15000.0},
+	{"name": "Holo-Prism-Rolle", "paper_col": Color(0.76, 0.94, 1.0), "edge_col": Color(0.38, 0.82, 0.98), "bonus": 100000.0},
+	{"name": "Mythic-Diamantrolle", "paper_col": Color(0.92, 0.78, 1.0), "edge_col": Color(0.72, 0.42, 0.96), "bonus": 750000.0},
+	{"name": "Titan-Endlosrolle", "paper_col": Color(1.0, 0.64, 0.78), "edge_col": Color(0.94, 0.30, 0.56), "bonus": 5000000.0},
+]
+var jumbo_roll_remaining: int = 1000
 
 var hype_level: float = 1.0
 var edition_number: int = 1
@@ -1545,7 +1554,7 @@ func get_card_sell_value(quality: float = 1.0, card_id: int = -1) -> float:
 			event_mult = 1.75
 		elif market_event_id == "collector_rush" and rarity in ["Rare", "Legendary", "Mythic"]:
 			event_mult = 1.60
-	var mult := (1.0 + float(card_value_level - 1) * 0.5) * r_mult * hype_level * perk_mult * album_mult * trend_mult * event_mult
+	var mult := (1.0 + float(card_value_level - 1) * 0.5) * r_mult * hype_level * perk_mult * album_mult * trend_mult * event_mult * get_jumbo_roll_value_mult()
 	var effective_q := quality
 	if miscut_collector and quality < 0.9:
 		effective_q = 1.75
@@ -1757,6 +1766,26 @@ func format_meters(meters: int) -> String:
 	return out + " m"
 
 
+func get_jumbo_roll_capacity(tier: int = total_jumbo_rolls_finished) -> int:
+	var exp := clampi(tier, 0, 6)
+	var cap := JUMBO_ROLL_BASE_METERS
+	for _i in range(exp):
+		cap *= 10
+	return cap
+
+
+func get_jumbo_roll_tier_info(tier: int = total_jumbo_rolls_finished) -> Dictionary:
+	var idx := clampi(tier, 0, JUMBO_ROLL_TIERS.size() - 1)
+	var info: Dictionary = JUMBO_ROLL_TIERS[idx].duplicate()
+	if tier >= JUMBO_ROLL_TIERS.size():
+		info["bonus"] = float(info["bonus"]) * pow(2.0, float(tier - JUMBO_ROLL_TIERS.size() + 1))
+	return info
+
+
+func get_jumbo_roll_value_mult() -> float:
+	return 1.0 + float(total_jumbo_rolls_finished) * 0.15
+
+
 func get_sheet_meter_cost() -> int:
 	return maxi(1, sheet_size_level)
 
@@ -1773,14 +1802,17 @@ func consume_jumbo_sheet(amount: int, world_pos: Vector3) -> bool:
 
 
 func refill_jumbo_roll(world_pos: Vector3) -> void:
-	jumbo_roll_remaining = JUMBO_ROLL_CAPACITY
+	var tier_info := get_jumbo_roll_tier_info(total_jumbo_rolls_finished)
+	var bonus := snappedf(float(tier_info.get("bonus", 250.0)), 0.5)
 	total_jumbo_rolls_finished += 1
-	var bonus := snappedf(50000.0 * float(total_jumbo_rolls_finished), 0.5)
+	jumbo_roll_remaining = get_jumbo_roll_capacity(total_jumbo_rolls_finished)
 	money = snappedf(money + bonus, 0.1)
 	add_hype(0.5)
 	play_sequence([523.25, 659.25, 783.99, 1046.50], 0.06, -10.0)
 	money_earned.emit(bonus, world_pos)
-	action_feedback.emit("RIESEN-ROLLE AUFGEBRAUCHT! +%.0f € Rollen-Bonus" % bonus, Color(0.45, 0.92, 1.0), true)
+	jumbo_roll_completed.emit(total_jumbo_rolls_finished, bonus)
+	var next_info := get_jumbo_roll_tier_info(total_jumbo_rolls_finished)
+	action_feedback.emit("ROLLE #%d LEER! +%.0f € | Neu: %s (%s)" % [total_jumbo_rolls_finished, bonus, str(next_info.get("name", "Rolle")), format_meters(jumbo_roll_remaining)], Color(0.45, 0.92, 1.0), true)
 	state_changed.emit()
 
 
@@ -2622,7 +2654,7 @@ func perform_prestige() -> void:
 	total_jackpots = 0
 	total_truck_runs = 0
 	total_jumbo_rolls_finished = 0
-	jumbo_roll_remaining = JUMBO_ROLL_CAPACITY
+	jumbo_roll_remaining = get_jumbo_roll_capacity(0)
 	dock_booster_queue.clear()
 	truck_timer = 0.0
 	truck_phase = "idle"
@@ -3269,7 +3301,7 @@ func export_state_dict() -> Dictionary:
 		"total_truck_runs": total_truck_runs,
 		"total_jumbo_rolls_finished": total_jumbo_rolls_finished,
 		"jumbo_roll_remaining": jumbo_roll_remaining,
-		"jumbo_roll_meters_v2": true,
+		"jumbo_roll_tiers_v3": true,
 		"dock_booster_queue": dock_booster_queue,
 		"overdrive_timer": overdrive_timer,
 		"overdrive_cooldown": overdrive_cooldown,
@@ -3357,10 +3389,11 @@ func import_state_dict(data: Dictionary, is_network_sync: bool = false) -> void:
 	total_jackpots = int(data.get("total_jackpots", 0))
 	total_truck_runs = int(data.get("total_truck_runs", 0))
 	total_jumbo_rolls_finished = int(data.get("total_jumbo_rolls_finished", 0))
-	if bool(data.get("jumbo_roll_meters_v2", false)):
-		jumbo_roll_remaining = clampi(int(data.get("jumbo_roll_remaining", JUMBO_ROLL_CAPACITY)), 1, JUMBO_ROLL_CAPACITY)
+	var roll_cap := get_jumbo_roll_capacity(total_jumbo_rolls_finished)
+	if bool(data.get("jumbo_roll_tiers_v3", false)):
+		jumbo_roll_remaining = clampi(int(data.get("jumbo_roll_remaining", roll_cap)), 1, roll_cap)
 	else:
-		jumbo_roll_remaining = JUMBO_ROLL_CAPACITY
+		jumbo_roll_remaining = roll_cap
 	dock_booster_queue.clear()
 	var saved_dock = data.get("dock_booster_queue", [])
 	if typeof(saved_dock) == TYPE_ARRAY:
@@ -3525,7 +3558,7 @@ func reset_save() -> void:
 	total_jackpots = 0
 	total_truck_runs = 0
 	total_jumbo_rolls_finished = 0
-	jumbo_roll_remaining = JUMBO_ROLL_CAPACITY
+	jumbo_roll_remaining = get_jumbo_roll_capacity(0)
 	dock_booster_queue.clear()
 	truck_timer = 0.0
 	truck_phase = "idle"
@@ -3770,14 +3803,23 @@ func get_station_for_intern(intern_id: String) -> Node3D:
 	return null
 
 
+func get_runner_route_for_intern(intern_id: String) -> Dictionary:
+	if intern_id == "" or world_node == null or not world_node.has_method("get_runner_route"):
+		return {}
+	return world_node.get_runner_route(intern_id)
+
+
 func unassign_intern(intern_id: String) -> void:
-	if intern_id == "" or world_node == null or not world_node.has_method("get_workable_stations"):
+	if intern_id == "" or world_node == null:
 		return
-	var stations: Array = world_node.get_workable_stations()
-	for st in stations:
-		if st != null and is_instance_valid(st) and "assigned_intern_id" in st and str(st.assigned_intern_id) == intern_id:
-			if st.has_method("set_assigned_intern"):
-				st.set_assigned_intern("")
+	if world_node.has_method("get_workable_stations"):
+		var stations: Array = world_node.get_workable_stations()
+		for st in stations:
+			if st != null and is_instance_valid(st) and "assigned_intern_id" in st and str(st.assigned_intern_id) == intern_id:
+				if st.has_method("set_assigned_intern"):
+					st.set_assigned_intern("")
+	if world_node.has_method("remove_runner_for_intern"):
+		world_node.remove_runner_for_intern(intern_id)
 	interns_changed.emit()
 	state_changed.emit()
 
@@ -3795,6 +3837,26 @@ func assign_intern_to_station(intern_id: String, station: Node) -> bool:
 		play_pickup_sfx()
 		var st_name := str(station.station_name) if "station_name" in station else "Station"
 		toast_message.emit("%s arbeitet jetzt an: %s" % [str(it.get("name", "Praktikant")), st_name])
+	interns_changed.emit()
+	state_changed.emit()
+	save_game()
+	return true
+
+
+func assign_intern_route(intern_id: String, src: Node, dst: Node) -> bool:
+	if intern_id == "" or get_intern(intern_id).is_empty():
+		return false
+	if src == null or dst == null or not is_instance_valid(src) or not is_instance_valid(dst) or src == dst:
+		return false
+	if world_node == null or not world_node.has_method("set_runner_route"):
+		return false
+	unassign_intern(intern_id)
+	world_node.set_runner_route(intern_id, src as Node3D, dst as Node3D)
+	var it := get_intern(intern_id)
+	var s_name := str(src.station_name) if "station_name" in src else "Start"
+	var d_name := str(dst.station_name) if "station_name" in dst else "Ziel"
+	play_pickup_sfx()
+	toast_message.emit("%s läuft jetzt: %s -> %s" % [str(it.get("name", "Praktikant")), s_name, d_name])
 	interns_changed.emit()
 	state_changed.emit()
 	save_game()

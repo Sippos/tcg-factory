@@ -329,8 +329,8 @@ static func build_progression_section(parent: Control) -> void:
 	var row3 := HBoxContainer.new()
 	row3.add_theme_constant_override("separation", 10)
 	parent.add_child(row3)
-	row3.add_child(make_stat_card("Riesen-Rolle übrig", GameState.format_meters(GameState.jumbo_roll_remaining), ACCENT_AMBER))
-	row3.add_child(make_stat_card("Fertige Rollen / Hype", "%d  |  %.1fx" % [GameState.total_jumbo_rolls_finished, GameState.hype_level], ACCENT_CYAN))
+	row3.add_child(make_stat_card("Riesen-Rolle #%d übrig" % (GameState.total_jumbo_rolls_finished + 1), "%s / %s" % [GameState.format_meters(GameState.jumbo_roll_remaining), GameState.format_meters(GameState.get_jumbo_roll_capacity())], ACCENT_AMBER))
+	row3.add_child(make_stat_card("Fertige Rollen / Hype", "%d (+%d%%)  |  %.1fx" % [GameState.total_jumbo_rolls_finished, GameState.total_jumbo_rolls_finished * 15, GameState.hype_level], ACCENT_CYAN))
 
 	var detail_card := PanelContainer.new()
 	detail_card.add_theme_stylebox_override("panel", make_panel_sb(BG_CARD, BORDER_SUBTLE, RADIUS_MD, 14, 10, 1))

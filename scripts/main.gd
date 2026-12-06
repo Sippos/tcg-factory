@@ -15,6 +15,7 @@ const WallDisplaysScript = preload("res://scripts/wall_displays.gd")
 const TruckDockScript = preload("res://scripts/stations/truck_dock_station.gd")
 const SplitterStationScript = preload("res://scripts/stations/splitter_station.gd")
 const MergerStationScript = preload("res://scripts/stations/merger_station.gd")
+const RunnerInternScript = preload("res://scripts/runner_intern.gd")
 
 @onready var player = $Player
 @onready var hud = $HUD
@@ -44,6 +45,7 @@ var _wall_gallery: Node3D = null
 var _wall_displays: Node3D = null
 var _shipping_pallets: Node3D = null
 var _floor_items_root: Node3D = null
+var _runners_root: Node3D = null
 var _remote_players_root: Node3D = null
 var _remote_players: Dictionary = {} # peer_id -> RemotePlayer
 var _last_synced_layout_json: String = ""
@@ -139,6 +141,10 @@ func _ready() -> void:
 	_floor_items_root = Node3D.new()
 	_floor_items_root.name = "FloorItems"
 	add_child(_floor_items_root)
+
+	_runners_root = Node3D.new()
+	_runners_root.name = "RunnerInterns"
+	add_child(_runners_root)
 
 	_remote_players_root = Node3D.new()
 	_remote_players_root.name = "RemotePlayers"
@@ -417,6 +423,9 @@ func _on_prestige_triggered() -> void:
 	if _floor_items_root != null:
 		for fi in _floor_items_root.get_children():
 			fi.queue_free()
+	if _runners_root != null:
+		for r in _runners_root.get_children():
+			r.queue_free()
 	_apply_hall_size(GameState.hall_level)
 	_update_station_guidance()
 
@@ -559,6 +568,44 @@ func get_workable_stations() -> Array[Node3D]:
 	return res
 
 
+func get_all_placed_stations() -> Array[Node3D]:
+	return _get_all_placed_stations()
+
+
+func set_runner_route(intern_id: String, src: Node3D, dst: Node3D) -> void:
+	if _runners_root == null or intern_id == "" or src == null or dst == null:
+		return
+	remove_runner_for_intern(intern_id)
+	var r := RunnerInternScript.new()
+	r.setup(intern_id, src, dst)
+	_runners_root.add_child(r)
+
+
+func remove_runner_for_intern(intern_id: String) -> void:
+	if _runners_root == null or intern_id == "":
+		return
+	for r in _runners_root.get_children():
+		if "intern_id" in r and str(r.intern_id) == intern_id:
+			r.queue_free()
+
+
+func remove_runners_for_station(station: Node) -> void:
+	if _runners_root == null or station == null:
+		return
+	for r in _runners_root.get_children():
+		if ("source_station" in r and r.source_station == station) or ("target_station" in r and r.target_station == station):
+			r.queue_free()
+
+
+func get_runner_route(intern_id: String) -> Dictionary:
+	if _runners_root == null or intern_id == "":
+		return {}
+	for r in _runners_root.get_children():
+		if is_instance_valid(r) and not r.is_queued_for_deletion() and "intern_id" in r and str(r.intern_id) == intern_id:
+			return {"src": r.source_station, "dst": r.target_station}
+	return {}
+
+
 func export_layout_data() -> Dictionary:
 	var placed := _get_all_placed_stations()
 	var stations_arr: Array = []
@@ -590,7 +637,16 @@ func export_layout_data() -> Dictionary:
 					belts.append([si, di])
 				else:
 					belts.append([si, di, wps])
-	return {"stations": stations_arr, "belt_indices": belts}
+	var runners: Array = []
+	if _runners_root != null:
+		for r in _runners_root.get_children():
+			if r == null or not is_instance_valid(r) or r.is_queued_for_deletion():
+				continue
+			var si := placed.find(r.source_station)
+			var di := placed.find(r.target_station)
+			if si >= 0 and di >= 0 and "intern_id" in r and str(r.intern_id) != "":
+				runners.append({"intern_id": str(r.intern_id), "src": si, "dst": di})
+	return {"stations": stations_arr, "belt_indices": belts, "runner_routes": runners}
 
 
 func _restore_saved_layout() -> void:
@@ -632,6 +688,18 @@ func _restore_saved_layout() -> void:
 									if typeof(wp_arr) == TYPE_ARRAY and (wp_arr as Array).size() == 3:
 										wps.append(Vector3(float(wp_arr[0]), float(wp_arr[1]), float(wp_arr[2])))
 							add_conveyor(src, dst, -1.0, wps)
+		var saved_runners = GameState.pending_layout_load.get("runner_routes", [])
+		if typeof(saved_runners) == TYPE_ARRAY:
+			for rr in saved_runners:
+				if typeof(rr) == TYPE_DICTIONARY:
+					var iid := str(rr.get("intern_id", ""))
+					var si := int(rr.get("src", -1))
+					var di := int(rr.get("dst", -1))
+					if iid != "" and not GameState.get_intern(iid).is_empty() and si >= 0 and si < placed.size() and di >= 0 and di < placed.size():
+						var src := placed[si]
+						var dst := placed[di]
+						if is_valid_conveyor_pair(src, dst):
+							set_runner_route(iid, src, dst)
 		return
 
 	# Legacy v1 layout restore
@@ -686,6 +754,7 @@ func remove_conveyor(belt: Node) -> void:
 
 
 func remove_conveyors_for(station: Node) -> int:
+	remove_runners_for_station(station)
 	if conveyors_root == null:
 		return 0
 	var removed := 0

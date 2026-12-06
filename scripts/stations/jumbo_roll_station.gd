@@ -6,6 +6,9 @@ var _paper_web: MeshInstance3D = null
 var _status_label: Label3D = null
 var _feeder_label: Label3D = null
 var _base_roll_radius: float = 2.30
+var _paper_mat: StandardMaterial3D = null
+var _paper_edge_mat: StandardMaterial3D = null
+var _drop_tween: Tween = null
 
 
 func _ready() -> void:
@@ -17,6 +20,8 @@ func _ready() -> void:
 		_guide_beacon.position = Vector3(0.0, 6.45, 0.0)
 	set_table_unlocked(true, false)
 	GameState.state_changed.connect(_update_status_label)
+	GameState.jumbo_roll_completed.connect(_on_jumbo_roll_completed)
+	_apply_tier_materials()
 	_update_status_label()
 
 
@@ -69,6 +74,8 @@ func _build_station_geometry() -> void:
 	var core_mat := _make_mat(Color(0.46, 0.34, 0.22), 0.8, 0.05)
 	var paper_mat := _make_mat(Color(0.96, 0.95, 0.90), 0.78, 0.0)
 	var paper_edge_mat := _make_mat(Color(0.86, 0.84, 0.76), 0.85, 0.0)
+	_paper_mat = paper_mat
+	_paper_edge_mat = paper_edge_mat
 
 	var visual_root := Node3D.new()
 	visual_root.name = "GiantRollRig"
@@ -257,16 +264,43 @@ func _process(delta: float) -> void:
 	if visible and _roll_cylinder != null:
 		var spd := 1.1 if GameState.is_overdrive_active() else 0.45
 		_roll_cylinder.rotate_x(delta * spd)
-		var ratio := clampf(float(GameState.jumbo_roll_remaining) / float(GameState.JUMBO_ROLL_CAPACITY), 0.0, 1.0)
-		var r_scale := lerpf(0.24, 1.0, ratio)
+		var cap := float(maxi(1, GameState.get_jumbo_roll_capacity()))
+		var ratio := clampf(float(GameState.jumbo_roll_remaining) / cap, 0.0, 1.0)
+		var r_scale := sqrt(lerpf(0.04, 1.0, ratio))
 		_roll_cylinder.scale = Vector3(r_scale, 1.0, r_scale)
 
 
+func _apply_tier_materials() -> void:
+	var info := GameState.get_jumbo_roll_tier_info()
+	if _paper_mat != null:
+		_paper_mat.albedo_color = info.get("paper_col", Color(0.96, 0.95, 0.90))
+	if _paper_edge_mat != null:
+		_paper_edge_mat.albedo_color = info.get("edge_col", Color(0.86, 0.84, 0.76))
+
+
+func _on_jumbo_roll_completed(_new_tier: int, _bonus: float) -> void:
+	_apply_tier_materials()
+	pulse_feedback(Color(0.45, 0.95, 1.0))
+	if _roll_cylinder != null and is_inside_tree():
+		if _drop_tween != null and _drop_tween.is_valid():
+			_drop_tween.kill()
+		_roll_cylinder.position.y = 5.6
+		_drop_tween = create_tween()
+		_drop_tween.tween_property(_roll_cylinder, "position:y", 3.25, 0.65).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	_update_status_label()
+
+
 func _update_status_label() -> void:
-	var rem_str := GameState.format_meters(GameState.jumbo_roll_remaining)
+	var rem := GameState.jumbo_roll_remaining
+	var cap := maxi(1, GameState.get_jumbo_roll_capacity())
+	var ratio := clampf(float(rem) / float(cap), 0.0, 1.0)
+	var pct := int(round(ratio * 100.0))
+	var rem_str := GameState.format_meters(rem)
+	var cap_str := GameState.format_meters(cap)
+	var tier_name := str(GameState.get_jumbo_roll_tier_info().get("name", "Rolle"))
 	if _status_label != null:
 		_status_label.visible = visible
-		_status_label.text = "RIESEN-PAPIERROLLE\n%s" % rem_str
+		_status_label.text = "ROLLE #%d · %s\n%s / %s (%d%%)" % [GameState.total_jumbo_rolls_finished + 1, tier_name, rem_str, cap_str, pct]
 		_status_label.modulate = Color(0.98, 0.94, 0.62)
 	if _feeder_label != null:
 		_feeder_label.visible = visible

@@ -178,7 +178,7 @@ func _build_left_ticket(parent: BoxContainer) -> void:
 	spool_header.add_child(spool_title)
 
 	_spool_value_lbl = Label.new()
-	_spool_value_lbl.text = "1.000.000.000 m"
+	_spool_value_lbl.text = "1.000 m"
 	_spool_value_lbl.theme_type_variation = &"MonoTelemetry"
 	_spool_value_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_INK)
 	_spool_value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -188,8 +188,8 @@ func _build_left_ticket(parent: BoxContainer) -> void:
 	_spool_bar.theme_type_variation = &"PaperSpoolBar"
 	_spool_bar.custom_minimum_size = Vector2(0, 18)
 	_spool_bar.min_value = 0.0
-	_spool_bar.max_value = float(GameState.JUMBO_ROLL_CAPACITY)
-	_spool_bar.value = float(GameState.JUMBO_ROLL_CAPACITY)
+	_spool_bar.max_value = float(GameState.get_jumbo_roll_capacity(0))
+	_spool_bar.value = float(GameState.get_jumbo_roll_capacity(0))
 	_spool_bar.show_percentage = false
 	spool_box.add_child(_spool_bar)
 
@@ -417,7 +417,7 @@ func _populate_ticket() -> void:
 		_edition_lbl.text = "EDITION #%d // SET %d / %d" % [GameState.edition_number, bp["unlocked"], bp["total"]]
 		var rem_str := GameState.format_meters(GameState.jumbo_roll_remaining)
 		_spool_value_lbl.text = rem_str
-		_spool_bar.max_value = float(GameState.JUMBO_ROLL_CAPACITY)
+		_spool_bar.max_value = float(GameState.get_jumbo_roll_capacity())
 		_spool_bar.value = float(GameState.jumbo_roll_remaining)
 		_money_val_lbl.text = "%.2f EUR" % GameState.money
 		_sold_val_lbl.text = "%d Karten" % GameState.total_cards_sold
@@ -429,10 +429,11 @@ func _populate_ticket() -> void:
 	else:
 		_ticket_status_lbl.text = "NEUER DRUCKAUFTRAG"
 		_edition_lbl.text = "EDITION #1 // SET 0 / 5"
-		var cap_str := GameState.format_meters(GameState.JUMBO_ROLL_CAPACITY)
+		var base_cap := GameState.get_jumbo_roll_capacity(0)
+		var cap_str := GameState.format_meters(base_cap)
 		_spool_value_lbl.text = cap_str
-		_spool_bar.max_value = float(GameState.JUMBO_ROLL_CAPACITY)
-		_spool_bar.value = float(GameState.JUMBO_ROLL_CAPACITY)
+		_spool_bar.max_value = float(base_cap)
+		_spool_bar.value = float(base_cap)
 		_money_val_lbl.text = "0.00 EUR"
 		_sold_val_lbl.text = "0 Karten"
 

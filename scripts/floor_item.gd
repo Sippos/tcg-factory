@@ -5,16 +5,22 @@ var item_type: int = GameState.ItemType.FINISHED_CARD
 var quality: float = 1.0
 var card_id: int = 1
 var cut_info: Dictionary = {}
+var card_slots: Array = []
+var booster_value: float = 0.0
+var pack_cards: Array = []
 var outward_dir: Vector3 = Vector3.ZERO
 var _mesh: MeshInstance3D = null
 var _is_hovered: bool = false
 
 
-func setup(p_type: int, p_quality: float, p_card_id: int, p_cut_info: Dictionary = {}, p_outward_dir: Vector3 = Vector3.ZERO) -> void:
+func setup(p_type: int, p_quality: float, p_card_id: int, p_cut_info: Dictionary = {}, p_outward_dir: Vector3 = Vector3.ZERO, p_slots: Array = [], p_bval: float = 0.0, p_pack_cards: Array = []) -> void:
 	item_type = p_type
 	quality = p_quality
 	card_id = p_card_id
 	cut_info = p_cut_info.duplicate()
+	card_slots = p_slots.duplicate()
+	booster_value = p_bval
+	pack_cards = p_pack_cards.duplicate(true)
 	outward_dir = p_outward_dir
 	station_name = "Überlauf-Item"
 
@@ -46,7 +52,13 @@ func _ready() -> void:
 	_mesh.mesh = bm
 	_mesh.position.y = -(col_h - sz.y) * 0.5 + 0.0015
 	_mesh.name = "TableTop"
-	var tex := GameState.get_item_texture(item_type, card_id, 0, quality, cut_info)
+	var tex: Texture2D
+	if item_type == GameState.ItemType.UNCUT_SHEET and not card_slots.is_empty():
+		tex = GameState.get_multi_sheet_texture(card_slots)
+	elif item_type == GameState.ItemType.CARD_STRIP and not card_slots.is_empty():
+		tex = GameState.get_multi_strip_texture(card_slots)
+	else:
+		tex = GameState.get_item_texture(item_type, card_id, 0, quality, cut_info)
 	GameState.apply_printed_top(_mesh, tex)
 	add_child(_mesh)
 
@@ -88,7 +100,7 @@ func interact(player_ref) -> void:
 
 func on_interact(_player_ref) -> void:
 	if GameState.can_pickup(item_type, 1):
-		GameState.add_held(item_type, 1, quality, card_id, 0.0, cut_info)
+		GameState.add_held(item_type, 1, quality, card_id, booster_value, cut_info, card_slots, pack_cards)
 		GameState.play_pickup_sfx()
 		queue_free()
 	else:
