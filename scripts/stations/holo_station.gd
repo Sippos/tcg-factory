@@ -122,15 +122,18 @@ func _sync_stacks() -> void:
 			GameState.apply_printed_top(m, GameState.get_card_texture_for(int(output_buffer[i].get("card_id", GameState.active_card_id))), Color(0.95, 0.88, 1.0))
 
 
-func _on_upgrade(id: String) -> void:
-	if id == "auto_holo":
-		_sync_auto_visual()
-		_update_status_label()
+func supports_intern() -> bool:
+	return true
+
+
+func _on_upgrade(_id: String) -> void:
+	_sync_auto_visual()
+	_update_status_label()
 
 
 func _sync_auto_visual() -> void:
 	if _auto_machine_mesh != null:
-		_auto_machine_mesh.visible = GameState.auto_holo
+		_auto_machine_mesh.visible = false
 
 
 func get_output_count() -> int:
@@ -140,7 +143,7 @@ func get_output_count() -> int:
 func get_prompt() -> String:
 	if GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0:
 		return "[E / Klick] Karten in Holo-Veredler legen (In: %d | Out: %d)" % [input_buffer.size(), output_buffer.size()]
-	if not GameState.auto_holo and input_buffer.size() > 0:
+	if not has_intern() and input_buffer.size() > 0:
 		return "[E / Klick] %d Karten mit Holo-Folie prägen" % input_buffer.size()
 	if output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 		return "[E / Klick] Holo-Karten nehmen (%d bereit)" % output_buffer.size()
@@ -148,7 +151,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	var can_work := (not GameState.auto_holo and input_buffer.size() > 0) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
+	var can_work := (not has_intern() and input_buffer.size() > 0) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
 	if can_work and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 		return "[Q] Holo-Karten nehmen (%d)" % output_buffer.size()
 	return ""
@@ -185,7 +188,7 @@ func on_interact(_player_ref) -> void:
 			_update_status_label()
 		return
 
-	if not GameState.auto_holo and input_buffer.size() > 0:
+	if not has_intern() and input_buffer.size() > 0:
 		var processed := 0
 		while input_buffer.size() > 0 and output_buffer.size() < 24:
 			var item: Dictionary = input_buffer.pop_front()
@@ -224,22 +227,22 @@ func on_interact(_player_ref) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if not visible or not GameState.auto_holo:
+	var can_run := visible and has_intern() and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap(24)
+	set_intern_working(can_run)
+	if not can_run:
 		return
-	if input_buffer.size() > 0 and output_buffer.size() < 24:
-		_auto_timer += delta * GameState.get_machine_speed_mult()
-		if _auto_timer >= 1.1:
-			_auto_timer = 0.0
-			var item: Dictionary = input_buffer.pop_front()
-			var mult := 1.85 if GameState.booster_foil else 1.60
-			item["quality"] = minf(2.6, float(item.get("quality", 1.0)) * mult)
-			output_buffer.append(item)
-			check_output_overflow(output_buffer, GameState.ItemType.FINISHED_CARD)
-			GameState.mark_binder(int(item.get("card_id", GameState.active_card_id)), "holo")
-			GameState.record_holo_stamped(1)
-			pulse_feedback(Color(0.85, 0.45, 1.0))
-			_sync_stacks()
-			_update_status_label()
+	_auto_timer += delta * GameState.get_machine_speed_mult() * get_intern_speed_mult()
+	if _auto_timer >= 1.1:
+		_auto_timer = 0.0
+		var item: Dictionary = input_buffer.pop_front()
+		var mult := 1.85 if GameState.booster_foil else 1.60
+		item["quality"] = minf(2.6 + get_intern_quality_bonus(), float(item.get("quality", 1.0)) * mult + get_intern_quality_bonus())
+		output_buffer.append(item)
+		GameState.mark_binder(int(item.get("card_id", GameState.active_card_id)), "holo")
+		GameState.record_holo_stamped(1)
+		pulse_feedback(Color(0.85, 0.45, 1.0))
+		_sync_stacks()
+		_update_status_label()
 
 
 func _update_status_label() -> void:

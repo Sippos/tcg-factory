@@ -103,45 +103,37 @@ func _on_prestige() -> void:
 	_update_status_label()
 
 
+func supports_intern() -> bool:
+	return true
+
+
 func _process(delta: float) -> void:
 	super._process(delta)
 	if not visible:
+		set_intern_working(false)
 		return
 	if is_jammed:
-		_jam_spill_timer += delta
-		if _jam_spill_timer >= 2.8:
-			_jam_spill_timer = 0.0
-			if output_buffer.size() > 0:
-				var sp: Dictionary = output_buffer.pop_front()
-				GameState.request_floor_spill(GameState.ItemType.UNCUT_SHEET, float(sp.get("quality", 1.0)), int(sp.get("card_id", GameState.active_card_id)), global_position)
-				_sync_stacks()
-				_update_status_label()
-				GameState.state_changed.emit()
-			elif input_buffer > 0:
-				input_buffer -= 1
-				GameState.request_floor_spill(GameState.ItemType.RAW_SHEET, 1.0, GameState.active_card_id, global_position)
-				_sync_stacks()
-				_update_status_label()
-				GameState.state_changed.emit()
+		set_intern_working(false)
 		return
 
 	if _cylinders_part != null:
 		var rot_spd := (6.2 if GameState.is_overdrive_active() else 3.4) if input_buffer > 0 else 0.7
 		_cylinders_part.rotate_x(delta * rot_spd)
 
-	if input_buffer > 0:
-		_auto_timer += delta * GameState.get_machine_speed_mult() * 2.2
+	var can_run := input_buffer > 0 and output_buffer.size() < get_output_buffer_cap()
+	set_intern_working(has_intern() and can_run)
+	if can_run:
+		_auto_timer += delta * GameState.get_machine_speed_mult() * 2.2 * get_intern_speed_mult()
 		if _auto_timer >= 1.1:
 			_auto_timer = 0.0
 			input_buffer -= 1
 			var cid := GameState.advance_print_card_rotation()
-			var q := 1.0
-			var mal_chance := GameState.get_malfunction_chance() * 0.75
+			var q := 1.0 + get_intern_quality_bonus()
+			var mal_chance := GameState.get_malfunction_chance() * 0.75 * (1.0 - get_intern_jam_resist())
 			if randf() < mal_chance:
 				q = 0.65
 			output_buffer.append({"quality": q, "card_id": cid})
 			GameState.record_cards_printed(cid, GameState.get_cards_per_sheet(), q < 0.9)
-			check_output_overflow(output_buffer, GameState.ItemType.UNCUT_SHEET)
 			_auto_cycles += 1
 			if _auto_cycles >= 12 and randf() < mal_chance:
 				is_jammed = true

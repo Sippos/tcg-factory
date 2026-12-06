@@ -410,6 +410,8 @@ func _on_prestige_triggered() -> void:
 			st.queue_free()
 	_extra_stations.clear()
 	for st in [craft_station, print_station, cut_station, punch_station, sort_station, grading_station, holo_station, booster_station, offset_press_station, hydraulic_punch_station, basket_station, splitter_station, merger_station]:
+		if st != null and st.has_method("set_assigned_intern"):
+			st.set_assigned_intern("")
 		if st != null and st.has_method("set_table_unlocked"):
 			st.set_table_unlocked(false, false)
 	if _floor_items_root != null:
@@ -549,6 +551,14 @@ func _get_all_placed_stations() -> Array[Node3D]:
 	return list
 
 
+func get_workable_stations() -> Array[Node3D]:
+	var res: Array[Node3D] = []
+	for st in _get_all_placed_stations():
+		if st.has_method("supports_intern") and st.supports_intern():
+			res.append(st)
+	return res
+
+
 func export_layout_data() -> Dictionary:
 	var placed := _get_all_placed_stations()
 	var stations_arr: Array = []
@@ -556,11 +566,14 @@ func export_layout_data() -> Dictionary:
 		var uid := get_station_upgrade_id(st)
 		if uid == "" or uid == "paper_rack" or uid == "buy_jumbo_roll" or uid == "shipping_crate" or uid == "truck_dock":
 			continue
-		stations_arr.append({
+		var entry := {
 			"uid": uid,
 			"pos": [st.position.x, st.position.y, st.position.z],
 			"rot_y": st.rotation.y,
-		})
+		}
+		if "assigned_intern_id" in st and str(st.assigned_intern_id) != "":
+			entry["intern_id"] = str(st.assigned_intern_id)
+		stations_arr.append(entry)
 	var belts: Array = []
 	if conveyors_root != null:
 		for belt in conveyors_root.get_children():
@@ -599,6 +612,9 @@ func _restore_saved_layout() -> void:
 			st.rotation.y = float(sd.get("rot_y", st.rotation.y))
 			if st.has_method("set_table_unlocked"):
 				st.set_table_unlocked(true, false)
+			var iid := str(sd.get("intern_id", ""))
+			if iid != "" and st.has_method("set_assigned_intern"):
+				st.set_assigned_intern(iid)
 		var placed := _get_all_placed_stations()
 		var saved_bi = GameState.pending_layout_load.get("belt_indices", [])
 		if typeof(saved_bi) == TYPE_ARRAY:

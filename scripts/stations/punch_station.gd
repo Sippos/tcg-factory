@@ -148,17 +148,20 @@ func set_hud(hud_node: Node) -> void:
 	_hud = hud_node
 
 
+func supports_intern() -> bool:
+	return true
+
+
 func _on_upgrade(id: String) -> void:
-	if id == "auto_punch" or id == "sheet_size":
+	if id == "sheet_size":
 		_sync_auto_visual()
 		_sync_stacks()
 		_update_status_label()
 
 
 func _sync_auto_visual() -> void:
-	var show_auto := GameState.auto_punch
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = show_auto
+		auto_machine_mesh.visible = false
 
 
 func get_output_count() -> int:
@@ -168,14 +171,15 @@ func get_output_count() -> int:
 func get_prompt() -> String:
 	if is_jammed:
 		return "[E / Klick] STÖRUNG BEHEBEN! (Stanze klemmt)"
-	if GameState.auto_punch:
+	if has_intern():
+		var iname := str(get_intern_data().get("name", "Praktikant"))
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.CARD_STRIP and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
-			return "[E / Klick] Fertige Karten nehmen (%d bereit)" % output_buffer.size()
+			return "[E / Klick] Fertige Karten nehmen (%d bereit) | %s" % [output_buffer.size(), iname]
 		if GameState.held_type == GameState.ItemType.CARD_STRIP and GameState.held_count > 0:
-			return "[E / Klick] Streifen in Stanze legen (In: %d | Out: %d)" % [input_buffer.size(), output_buffer.size()]
+			return "[E / Klick] Streifen einlegen (In: %d | Out: %d) | %s" % [input_buffer.size(), output_buffer.size(), iname]
 		if output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 			return "[E / Klick] Fertige Karten nehmen (%d bereit)" % output_buffer.size()
-		return "Auto-Stanze (In: %d | Out: %d)" % [input_buffer.size(), output_buffer.size()]
+		return "Stanz-Station (%s: In %d | Out %d)" % [iname, input_buffer.size(), output_buffer.size()]
 	else:
 		var strip_avail := input_buffer.size() + (GameState.held_count if GameState.held_type == GameState.ItemType.CARD_STRIP else 0)
 		if strip_avail > 0:
@@ -186,7 +190,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	if is_jammed or GameState.auto_punch:
+	if is_jammed or has_intern():
 		return ""
 	var strip_avail := input_buffer.size() + (GameState.held_count if GameState.held_type == GameState.ItemType.CARD_STRIP else 0)
 	if strip_avail > 0 and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
@@ -207,7 +211,7 @@ func on_interact(player) -> void:
 		GameState.action_feedback.emit("Stanze wieder frei!", Color(0.35, 1.0, 0.55), true)
 		_update_status_label()
 		return
-	if GameState.auto_punch:
+	if has_intern():
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.CARD_STRIP and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 			_pickup_output_cards()
 			return
@@ -468,38 +472,22 @@ func _advance_punch(amount: float) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if GameState.auto_punch:
-		if is_jammed:
-			_jam_spill_timer += delta
-			if _jam_spill_timer >= 2.8:
-				_jam_spill_timer = 0.0
-				if output_buffer.size() > 0:
-					var sp: Dictionary = output_buffer.pop_front()
-					GameState.request_floor_spill(GameState.ItemType.FINISHED_CARD, float(sp.get("quality", 1.0)), int(sp.get("card_id", GameState.active_card_id)), global_position, sp.get("cut_info", {}))
-					_sync_stacks()
-					_update_status_label()
-					GameState.state_changed.emit()
-				elif input_buffer.size() > 0:
-					var sp2: Dictionary = input_buffer.pop_front()
-					GameState.request_floor_spill(GameState.ItemType.CARD_STRIP, float(sp2.get("quality", 1.0)), int(sp2.get("card_id", GameState.active_card_id)), global_position, sp2.get("cut_info", {}))
-					_sync_stacks()
-					_update_status_label()
-					GameState.state_changed.emit()
-			return
-		if input_buffer.size() > 0:
-			_auto_timer += delta * GameState.get_cut_punch_speed_mult()
+	if has_intern():
+		var can_run := (not is_jammed) and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
+		set_intern_working(can_run)
+		if can_run:
+			_auto_timer += delta * GameState.get_cut_punch_speed_mult() * get_intern_speed_mult()
 			if _auto_timer >= 0.9:
 				_auto_timer = 0.0
 				var item: Dictionary = input_buffer.pop_front()
-				var q := float(item.get("quality", 1.0))
+				var q := float(item.get("quality", 1.0)) + get_intern_quality_bonus()
 				var cid := int(item.get("card_id", GameState.active_card_id))
-				var mal_chance := GameState.get_malfunction_chance() * 0.6
+				var mal_chance := GameState.get_malfunction_chance() * 0.6 * (1.0 - get_intern_jam_resist())
 				if randf() < mal_chance:
 					q = minf(q, 0.65)
 				var cards_out := GameState.get_cards_per_strip()
 				for _k in range(cards_out):
 					output_buffer.append({"quality": q, "card_id": cid})
-				check_output_overflow(output_buffer, GameState.ItemType.FINISHED_CARD)
 				if q < 0.9:
 					GameState.record_punch_misprint(cid, cards_out)
 				_auto_cycles += 1
@@ -507,13 +495,14 @@ func _process(delta: float) -> void:
 					is_jammed = true
 					_auto_cycles = 0
 					GameState.play_error_sfx()
-					GameState.toast_message.emit("Störung an der Auto-Stanze! [E] zum Beheben.")
+					GameState.toast_message.emit("Störung an der Stanze! [E] zum Beheben.")
 				else:
 					GameState.play_punch_sfx()
 				_sync_stacks()
 				_update_status_label()
 				GameState.state_changed.emit()
 		return
+	set_intern_working(false)
 
 	if _minigame_active and _has_strip and not _completing:
 		var holding_action: bool = Input.is_key_pressed(KEY_SPACE) or (_hud != null and _hud.has_method("is_minigame_action_held") and bool(_hud.is_minigame_action_held()))

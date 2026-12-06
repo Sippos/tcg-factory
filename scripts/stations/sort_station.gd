@@ -64,15 +64,18 @@ func _sync_stacks() -> void:
 			GameState.apply_printed_top(m, GameState.get_card_texture_for(int(output_buffer[i].get("card_id", GameState.active_card_id))), Color(0.92, 1.0, 0.95))
 
 
-func _on_upgrade(id: String) -> void:
-	if id == "auto_sort":
-		_sync_auto_visual()
-		_update_status_label()
+func supports_intern() -> bool:
+	return true
+
+
+func _on_upgrade(_id: String) -> void:
+	_sync_auto_visual()
+	_update_status_label()
 
 
 func _sync_auto_visual() -> void:
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = GameState.auto_sort
+		auto_machine_mesh.visible = false
 
 
 func get_output_count() -> int:
@@ -82,7 +85,7 @@ func get_output_count() -> int:
 func get_prompt() -> String:
 	if GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0:
 		return "[E / Klick] Karten in QC-Tisch legen (In: %d | Out: %d)" % [input_buffer.size(), output_buffer.size()]
-	if not GameState.auto_sort and input_buffer.size() > 0:
+	if not has_intern() and input_buffer.size() > 0:
 		return "[E / Klick] %d Karten prüfen & polieren" % input_buffer.size()
 	if output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 		return "[E / Klick] Geprüfte Karten nehmen (%d bereit)" % output_buffer.size()
@@ -90,7 +93,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	var can_work := (not GameState.auto_sort and input_buffer.size() > 0) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
+	var can_work := (not has_intern() and input_buffer.size() > 0) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
 	if can_work and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 		return "[Q] Karten nehmen (%d)" % output_buffer.size()
 	return ""
@@ -127,7 +130,7 @@ func on_interact(_player_ref) -> void:
 			_update_status_label()
 		return
 
-	if not GameState.auto_sort and input_buffer.size() > 0:
+	if not has_intern() and input_buffer.size() > 0:
 		var processed := 0
 		var fixed := 0
 		while input_buffer.size() > 0 and processed < 5:
@@ -172,8 +175,10 @@ func on_interact(_player_ref) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if GameState.auto_sort and input_buffer.size() > 0:
-		_auto_timer += delta * GameState.get_machine_speed_mult()
+	var can_run := has_intern() and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
+	set_intern_working(can_run)
+	if can_run:
+		_auto_timer += delta * GameState.get_machine_speed_mult() * get_intern_speed_mult()
 		if _auto_timer >= 0.85:
 			_auto_timer = 0.0
 			var item: Dictionary = input_buffer.pop_front()
@@ -181,11 +186,10 @@ func _process(delta: float) -> void:
 			if q < 0.9 and not GameState.miscut_collector:
 				q = 1.0
 			elif q >= 0.9:
-				q = 1.15
+				q = 1.15 + get_intern_quality_bonus()
 			item["quality"] = q
 			output_buffer.append(item)
 			GameState.record_card_sorted(1)
-			check_output_overflow(output_buffer, GameState.ItemType.FINISHED_CARD)
 			GameState.play_tick_sfx(0.8)
 			_sync_stacks()
 			_update_status_label()

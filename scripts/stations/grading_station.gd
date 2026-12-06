@@ -9,6 +9,7 @@ var _laser_pos: float = 0.0
 var _laser_dir: float = 1.0
 var _center_acc: float = 1.0
 var _active_item: Dictionary = {}
+var _auto_timer: float = 0.0
 
 var _status_lbl: Label3D = null
 var _card_mesh: MeshInstance3D = null
@@ -175,6 +176,10 @@ func on_interact(player_ref) -> void:
 		GameState.toast_message.emit("Bringe eine fertige Karte zum Graden!")
 
 
+func supports_intern() -> bool:
+	return true
+
+
 func _pickup_output() -> void:
 	var taken := 0
 	while output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
@@ -224,7 +229,25 @@ func on_exit_station() -> void:
 func _process(delta: float) -> void:
 	super._process(delta)
 	if not _is_working:
+		var can_auto := visible and has_intern() and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
+		set_intern_working(can_auto)
+		if can_auto:
+			_auto_timer += delta * GameState.get_machine_speed_mult() * get_intern_speed_mult()
+			if _auto_timer >= 1.4:
+				_auto_timer = 0.0
+				var it: Dictionary = input_buffer.pop_front()
+				var base_q := float(it.get("quality", 1.0))
+				var cid := int(it.get("card_id", GameState.active_card_id))
+				var grade_mult := clampf(2.05 + get_intern_quality_bonus() * 1.4, 1.85, 2.75)
+				var final_q := clampf(base_q * grade_mult, 1.8, 3.6)
+				output_buffer.append({"card_id": cid, "quality": final_q})
+				GameState.mark_binder(cid, "graded")
+				GameState.record_card_graded(1)
+				GameState.play_tick_sfx(0.95)
+				_refresh_visuals()
+				GameState.state_changed.emit()
 		return
+	set_intern_working(false)
 	if _phase == 0:
 		_laser_pos += _laser_dir * delta * 0.62
 		if _laser_pos >= 0.22:
@@ -264,9 +287,6 @@ func _finish_grading() -> void:
 	GameState.record_card_graded(1)
 	GameState.play_success_sfx()
 	GameState.action_feedback.emit("%s! Karte versiegelt (%.1fx Wert)" % [psa_label, final_q], Color(0.35, 0.95, 1.0), true)
-	if output_buffer.size() > 8:
-		var spilled: Dictionary = output_buffer.pop_front()
-		GameState.request_floor_spill(GameState.ItemType.FINISHED_CARD, float(spilled["quality"]), int(spilled["card_id"]), global_position)
 	_refresh_visuals()
 	if input_buffer.size() > 0:
 		_start_grading(_player)

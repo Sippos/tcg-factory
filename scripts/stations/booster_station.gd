@@ -94,15 +94,18 @@ func _sync_stacks() -> void:
 			GameState.apply_printed_top(m, GameState.booster_texture, Color(0.16, 0.20, 0.36))
 
 
-func _on_upgrade(id: String) -> void:
-	if id == "auto_booster":
-		_sync_auto_visual()
-		_update_status_label()
+func supports_intern() -> bool:
+	return true
+
+
+func _on_upgrade(_id: String) -> void:
+	_sync_auto_visual()
+	_update_status_label()
 
 
 func _sync_auto_visual() -> void:
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = GameState.auto_booster
+		auto_machine_mesh.visible = false
 
 
 func get_output_count() -> int:
@@ -125,7 +128,7 @@ func _count_unique_in_next_five() -> int:
 func get_prompt() -> String:
 	if GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0:
 		return "[E / Klick] Karten einlegen (Common %d/4 | Holo/Rare %d/1)" % [common_buffer.size(), rare_buffer.size()]
-	if not GameState.auto_booster and _can_pack_now():
+	if not has_intern() and _can_pack_now():
 		return "[E / Klick] Booster versiegeln (4C + 1H/R | %d/5 Motive)" % _count_unique_in_next_five()
 	if output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.BOOSTER_PACK, 1):
 		return "[E / Klick] Booster-Pack nehmen (%d bereit)" % output_buffer.size()
@@ -133,7 +136,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	var can_work := (not GameState.auto_booster and _can_pack_now()) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
+	var can_work := (not has_intern() and _can_pack_now()) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
 	if can_work and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.BOOSTER_PACK, 1):
 		return "[Q] Booster nehmen (%d)" % output_buffer.size()
 	return ""
@@ -179,7 +182,7 @@ func on_interact(_player_ref) -> void:
 			_update_status_label()
 		return
 
-	if not GameState.auto_booster and _can_pack_now():
+	if not has_intern() and _can_pack_now():
 		var pack := _pack_five_cards()
 		GameState.play_success_sfx()
 		pulse_feedback(Color(0.98, 0.78, 0.22))
@@ -231,8 +234,10 @@ func _pack_five_cards() -> Dictionary:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if GameState.auto_booster and _can_pack_now():
-		_auto_timer += delta * GameState.get_machine_speed_mult()
+	var can_run := has_intern() and _can_pack_now() and output_buffer.size() < get_output_buffer_cap(16)
+	set_intern_working(can_run)
+	if can_run:
+		_auto_timer += delta * GameState.get_machine_speed_mult() * get_intern_speed_mult()
 		if _auto_timer >= 1.5:
 			_auto_timer = 0.0
 			_pack_five_cards()

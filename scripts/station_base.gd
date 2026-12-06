@@ -12,6 +12,14 @@ var _base_emission: Color = Color.BLACK
 var _guide_beacon: MeshInstance3D = null
 var _guide_time: float = 0.0
 var _pulse_tween: Tween = null
+var assigned_intern_id: String = ""
+var _intern_node: Node3D = null
+var _intern_body_pivot: Node3D = null
+var _intern_left_arm: MeshInstance3D = null
+var _intern_right_arm: MeshInstance3D = null
+var _intern_label: Label3D = null
+var _intern_anim_time: float = 0.0
+var _intern_working: bool = false
 
 
 func _ready() -> void:
@@ -127,6 +135,22 @@ func _process(delta: float) -> void:
 		_guide_time += delta * 3.5
 		_guide_beacon.position.y = 1.55 + sin(_guide_time) * 0.10
 		_guide_beacon.rotation.y += delta * 2.2
+	if _intern_node != null and _intern_node.visible:
+		if _intern_working:
+			_intern_anim_time += delta * 8.5 * get_intern_speed_mult()
+			if _intern_body_pivot != null:
+				_intern_body_pivot.position.y = absf(sin(_intern_anim_time)) * 0.045
+			if _intern_left_arm != null:
+				_intern_left_arm.rotation.x = -0.55 + sin(_intern_anim_time) * 0.35
+			if _intern_right_arm != null:
+				_intern_right_arm.rotation.x = -0.55 - sin(_intern_anim_time) * 0.35
+		else:
+			if _intern_body_pivot != null:
+				_intern_body_pivot.position.y = lerpf(_intern_body_pivot.position.y, 0.0, minf(1.0, delta * 8.0))
+			if _intern_left_arm != null:
+				_intern_left_arm.rotation.x = lerpf(_intern_left_arm.rotation.x, 0.0, minf(1.0, delta * 8.0))
+			if _intern_right_arm != null:
+				_intern_right_arm.rotation.x = lerpf(_intern_right_arm.rotation.x, 0.0, minf(1.0, delta * 8.0))
 
 
 func set_guided(guided: bool) -> void:
@@ -204,6 +228,8 @@ func set_table_unlocked(unlocked: bool, animate: bool = false) -> void:
 	visible = unlocked
 	collision_layer = 1 if unlocked else 0
 	collision_mask = 1 if unlocked else 0
+	if not unlocked and assigned_intern_id != "":
+		set_assigned_intern("")
 	if unlocked and animate:
 		scale = Vector3(0.2, 0.2, 0.2)
 		var tw := create_tween()
@@ -216,14 +242,152 @@ func set_hovered(hovered: bool) -> void:
 	_refresh_highlight()
 
 
-func check_output_overflow(buffer: Array, item_type: int, max_cap: int = 8) -> void:
-	var cap := maxi(max_cap, 8 + (GameState.sheet_size_level - 1) * 4)
-	while buffer.size() > cap:
-		var spilled: Dictionary = buffer.pop_front()
-		GameState.request_floor_spill(
-			item_type,
-			float(spilled.get("quality", 1.0)),
-			int(spilled.get("card_id", GameState.active_card_id)),
-			global_position,
-			spilled.get("cut_info", {})
-		)
+func get_output_buffer_cap(max_cap: int = 8) -> int:
+	return maxi(max_cap, 10 + (GameState.sheet_size_level - 1) * 4)
+
+
+func check_output_overflow(_buffer: Array, _item_type: int, _max_cap: int = 8) -> void:
+	# Backpressure: stations pause when their output buffer is full instead of spilling onto the floor.
+	pass
+
+
+func supports_intern() -> bool:
+	return false
+
+
+func has_intern() -> bool:
+	return assigned_intern_id != "" and not GameState.get_intern(assigned_intern_id).is_empty()
+
+
+func get_intern_data() -> Dictionary:
+	return GameState.get_intern(assigned_intern_id)
+
+
+func get_intern_speed_mult() -> float:
+	if not has_intern():
+		return 1.0
+	return float(get_intern_data().get("speed_mult", 1.0))
+
+
+func get_intern_quality_bonus() -> float:
+	if not has_intern():
+		return 0.0
+	return float(get_intern_data().get("quality_bonus", 0.0))
+
+
+func get_intern_jam_resist() -> float:
+	if not has_intern():
+		return 0.0
+	return clampf(float(get_intern_data().get("jam_resist", 0.0)), 0.0, 0.90)
+
+
+func set_intern_working(working: bool) -> void:
+	_intern_working = working
+
+
+func set_assigned_intern(intern_id: String) -> void:
+	assigned_intern_id = intern_id
+	_refresh_intern_visual()
+	if has_method("_sync_auto_visual"):
+		call("_sync_auto_visual")
+
+
+func _refresh_intern_visual() -> void:
+	var data := get_intern_data()
+	if data.is_empty():
+		if _intern_node != null:
+			_intern_node.visible = false
+		return
+	if _intern_node == null:
+		_build_intern_visual()
+	_intern_node.visible = true
+	var col := GameState.get_intern_rarity_color(str(data.get("rarity", "Azubi")))
+	var shirt := _intern_body_pivot.get_node_or_null("Shirt") as MeshInstance3D
+	if shirt != null:
+		var mat := shirt.get_surface_override_material(0) as StandardMaterial3D
+		if mat != null:
+			mat.albedo_color = col
+	if _intern_label != null:
+		_intern_label.text = "%s\n%.2fx" % [str(data.get("name", "Praktikant")), float(data.get("speed_mult", 1.0))]
+		_intern_label.modulate = col.lightened(0.25)
+
+
+func _build_intern_visual() -> void:
+	_intern_node = Node3D.new()
+	_intern_node.name = "InternWorker"
+	_intern_node.position = Vector3(0.0, -0.42, 0.72)
+	add_child(_intern_node)
+
+	_intern_body_pivot = Node3D.new()
+	_intern_node.add_child(_intern_body_pivot)
+
+	var shirt_mat := StandardMaterial3D.new()
+	shirt_mat.albedo_color = Color(0.28, 0.76, 1.0)
+	shirt_mat.roughness = 0.55
+
+	var skin_mat := StandardMaterial3D.new()
+	skin_mat.albedo_color = Color(0.92, 0.76, 0.64)
+	skin_mat.roughness = 0.65
+
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.albedo_color = Color(0.14, 0.16, 0.22)
+	cap_mat.roughness = 0.45
+
+	var pants_mat := StandardMaterial3D.new()
+	pants_mat.albedo_color = Color(0.18, 0.21, 0.28)
+	pants_mat.roughness = 0.7
+
+	var legs := MeshInstance3D.new()
+	var legs_m := BoxMesh.new()
+	legs_m.size = Vector3(0.22, 0.36, 0.16)
+	legs.mesh = legs_m
+	legs.position = Vector3(0.0, 0.18, 0.0)
+	legs.set_surface_override_material(0, pants_mat)
+	_intern_body_pivot.add_child(legs)
+
+	var shirt := MeshInstance3D.new()
+	shirt.name = "Shirt"
+	var shirt_m := BoxMesh.new()
+	shirt_m.size = Vector3(0.28, 0.36, 0.20)
+	shirt.mesh = shirt_m
+	shirt.position = Vector3(0.0, 0.54, 0.0)
+	shirt.set_surface_override_material(0, shirt_mat)
+	_intern_body_pivot.add_child(shirt)
+
+	var head := MeshInstance3D.new()
+	var head_m := BoxMesh.new()
+	head_m.size = Vector3(0.20, 0.20, 0.20)
+	head.mesh = head_m
+	head.position = Vector3(0.0, 0.84, 0.0)
+	head.set_surface_override_material(0, skin_mat)
+	_intern_body_pivot.add_child(head)
+
+	var cap := MeshInstance3D.new()
+	var cap_m := BoxMesh.new()
+	cap_m.size = Vector3(0.22, 0.06, 0.24)
+	cap.mesh = cap_m
+	cap.position = Vector3(0.0, 0.95, -0.02)
+	cap.set_surface_override_material(0, cap_mat)
+	_intern_body_pivot.add_child(cap)
+
+	_intern_left_arm = MeshInstance3D.new()
+	var arm_m := BoxMesh.new()
+	arm_m.size = Vector3(0.08, 0.28, 0.08)
+	_intern_left_arm.mesh = arm_m
+	_intern_left_arm.position = Vector3(-0.19, 0.54, -0.04)
+	_intern_left_arm.set_surface_override_material(0, shirt_mat)
+	_intern_body_pivot.add_child(_intern_left_arm)
+
+	_intern_right_arm = MeshInstance3D.new()
+	_intern_right_arm.mesh = arm_m
+	_intern_right_arm.position = Vector3(0.19, 0.54, -0.04)
+	_intern_right_arm.set_surface_override_material(0, shirt_mat)
+	_intern_body_pivot.add_child(_intern_right_arm)
+
+	_intern_label = Label3D.new()
+	_intern_label.position = Vector3(0.0, 1.18, 0.0)
+	_intern_label.font_size = 18
+	_intern_label.pixel_size = 0.0024
+	_intern_label.outline_size = 4
+	_intern_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_intern_node.add_child(_intern_label)

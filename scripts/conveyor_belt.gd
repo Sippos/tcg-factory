@@ -246,11 +246,12 @@ func _process(delta: float) -> void:
 		var st_mesh: MeshInstance3D = s_info["mesh"]
 		st_mesh.position = Vector3(0.0, 0.024, lerpf(-sl * 0.46, sl * 0.46, off))
 
-	# Pull items from source (even if target is full/jammed, at slower overflow rate)
+	# Pull items from source only when target can accept (backpressure, no floor spill)
 	_spawn_timer += delta * spd_mult
 	var can_accept: bool = (not target_station.has_method("conveyor_can_accept")) or bool(target_station.conveyor_can_accept())
-	var pull_interval := _transfer_interval if can_accept else 2.2
-	if _spawn_timer >= pull_interval and _packets.size() < 3:
+	if "is_jammed" in target_station and target_station.is_jammed:
+		can_accept = false
+	if can_accept and _spawn_timer >= _transfer_interval and _packets.size() < 3:
 		if source_station.has_method("conveyor_try_take"):
 			var res: Dictionary = source_station.conveyor_try_take()
 			if res.get("ok", false):
@@ -291,18 +292,15 @@ func _process(delta: float) -> void:
 			if "is_jammed" in target_station and target_station.is_jammed:
 				target_ok = false
 			if not target_ok:
-				GameState.request_floor_spill(
-					pkt_type,
-					float(pkt["quality"]),
-					int(pkt["card_id"]),
-					target_station.global_position
-				)
-			elif target_station.has_method("conveyor_receive_item"):
-				target_station.conveyor_receive_item(pkt_data)
-			elif target_station.has_method("conveyor_receive"):
-				target_station.conveyor_receive(float(pkt["quality"]))
-			m.queue_free()
-			_packets.remove_at(i)
+				pkt["t"] = 0.98
+				m.global_position = _sample_path(0.98) + Vector3(0.0, 0.035, 0.0)
+			else:
+				if target_station.has_method("conveyor_receive_item"):
+					target_station.conveyor_receive_item(pkt_data)
+				elif target_station.has_method("conveyor_receive"):
+					target_station.conveyor_receive(float(pkt["quality"]))
+				m.queue_free()
+				_packets.remove_at(i)
 		else:
 			m.global_position = _sample_path(float(pkt["t"])) + Vector3(0.0, 0.035, 0.0)
 		i -= 1

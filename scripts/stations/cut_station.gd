@@ -128,17 +128,20 @@ func _sync_stacks() -> void:
 				GameState.apply_printed_top(m, GameState.get_miscut_strip_texture(cid, i % 2, q, cinfo))
 
 
+func supports_intern() -> bool:
+	return true
+
+
 func _on_upgrade(id: String) -> void:
-	if id == "auto_cut" or id == "sheet_size":
+	if id == "sheet_size":
 		_sync_auto_visual()
 		_sync_stacks()
 		_update_status_label()
 
 
 func _sync_auto_visual() -> void:
-	var show_auto := GameState.auto_cut
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = show_auto
+		auto_machine_mesh.visible = false
 
 
 func get_output_count() -> int:
@@ -159,12 +162,13 @@ func _has_held_cuttable() -> bool:
 func get_prompt() -> String:
 	if is_jammed:
 		return "[E / Klick] STÖRUNG BEHEBEN! (Klinge klemmt)"
-	if GameState.auto_cut:
+	if has_intern():
+		var iname := str(get_intern_data().get("name", "Praktikant"))
 		if _has_held_cuttable():
-			return "[E / Klick] Bogen/Streifen in Schneidwalze legen (In: %d | Out: %d)" % [input_buffer.size(), output_buffer.size()]
+			return "[E / Klick] Bogen/Streifen einlegen (In: %d | Out: %d) | %s" % [input_buffer.size(), output_buffer.size(), iname]
 		if _can_pickup_output():
-			return "[E / Klick] Fertige Teile nehmen (%d bereit)" % output_buffer.size()
-		return "Auto-Schneider (In: %d | Out: %d)" % [input_buffer.size(), output_buffer.size()]
+			return "[E / Klick] Fertige Teile nehmen (%d bereit) | %s" % [output_buffer.size(), iname]
+		return "Schneidetisch (%s: In %d | Out %d)" % [iname, input_buffer.size(), output_buffer.size()]
 	else:
 		if GameState.held_type == GameState.ItemType.CARD_STRIP and GameState.held_count > 0:
 			return "[E / Klick] Streifen in Karten schneiden (%d bereit)" % (input_buffer.size() + GameState.held_count)
@@ -179,7 +183,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	if is_jammed or GameState.auto_cut:
+	if is_jammed or has_intern():
 		return ""
 	var avail := input_buffer.size() + (GameState.held_count if _has_held_cuttable() else 0)
 	if avail > 0 and _can_pickup_output():
@@ -202,7 +206,7 @@ func on_interact(player) -> void:
 		GameState.action_feedback.emit("Schneidwalze wieder frei!", Color(0.35, 1.0, 0.55), true)
 		_update_status_label()
 		return
-	if GameState.auto_cut:
+	if has_intern():
 		if _has_held_cuttable():
 			var count := GameState.held_count
 			var held_t := GameState.held_type
@@ -467,58 +471,42 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if GameState.auto_cut and is_jammed:
-		_jam_spill_timer += delta
-		if _jam_spill_timer >= 2.8:
-			_jam_spill_timer = 0.0
-			if output_buffer.size() > 0:
-				var sp: Dictionary = output_buffer.pop_front()
-				var sp_type := int(sp.get("item_type", GameState.ItemType.CARD_STRIP))
-				GameState.request_floor_spill(sp_type, float(sp.get("quality", 1.0)), int(sp.get("card_id", GameState.active_card_id)), global_position, sp.get("cut_info", {}))
-				_sync_stacks()
-				_update_status_label()
-				GameState.state_changed.emit()
-			elif input_buffer.size() > 0:
-				var sp2: Dictionary = input_buffer.pop_front()
-				var sp2_type := int(sp2.get("item_type", GameState.ItemType.UNCUT_SHEET))
-				GameState.request_floor_spill(sp2_type, float(sp2.get("quality", 1.0)), int(sp2.get("card_id", GameState.active_card_id)), global_position, sp2.get("cut_info", {}))
+	if has_intern():
+		var can_run := (not is_jammed) and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
+		set_intern_working(can_run)
+		if can_run:
+			_auto_timer += delta * GameState.get_cut_punch_speed_mult() * get_intern_speed_mult()
+			if _auto_timer >= 1.0:
+				_auto_timer = 0.0
+				var item: Dictionary = input_buffer.pop_front()
+				var q := float(item.get("quality", 1.0)) + get_intern_quality_bonus()
+				var cid := int(item.get("card_id", GameState.active_card_id))
+				var in_type := int(item.get("item_type", GameState.ItemType.UNCUT_SHEET))
+				var in_cinfo: Dictionary = item.get("cut_info", {})
+				var mal_chance := GameState.get_malfunction_chance() * 0.65 * (1.0 - get_intern_jam_resist())
+				if randf() < mal_chance:
+					q = minf(q, 0.72)
+				if in_type == GameState.ItemType.CARD_STRIP:
+					var cards_out := GameState.get_cards_per_strip()
+					for _k in range(cards_out):
+						output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.FINISHED_CARD, "cut_info": in_cinfo})
+				else:
+					var strips_out := GameState.get_strips_per_sheet()
+					for _k in range(strips_out):
+						output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.CARD_STRIP})
+				_auto_cycles += 1
+				if _auto_cycles >= 10 and randf() < mal_chance:
+					is_jammed = true
+					_auto_cycles = 0
+					GameState.play_error_sfx()
+					GameState.toast_message.emit("Störung am Schneidetisch! [E] zum Beheben.")
+				else:
+					GameState.play_cut_sfx()
 				_sync_stacks()
 				_update_status_label()
 				GameState.state_changed.emit()
 		return
-	if GameState.auto_cut and not is_jammed and input_buffer.size() > 0:
-		_auto_timer += delta * GameState.get_cut_punch_speed_mult()
-		if _auto_timer >= 1.0:
-			_auto_timer = 0.0
-			var item: Dictionary = input_buffer.pop_front()
-			var q := float(item.get("quality", 1.0))
-			var cid := int(item.get("card_id", GameState.active_card_id))
-			var in_type := int(item.get("item_type", GameState.ItemType.UNCUT_SHEET))
-			var in_cinfo: Dictionary = item.get("cut_info", {})
-			var mal_chance := GameState.get_malfunction_chance() * 0.65
-			if randf() < mal_chance:
-				q = minf(q, 0.72)
-			if in_type == GameState.ItemType.CARD_STRIP:
-				var cards_out := GameState.get_cards_per_strip()
-				for _k in range(cards_out):
-					output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.FINISHED_CARD, "cut_info": in_cinfo})
-				check_output_overflow(output_buffer, GameState.ItemType.FINISHED_CARD)
-			else:
-				var strips_out := GameState.get_strips_per_sheet()
-				for _k in range(strips_out):
-					output_buffer.append({"quality": q, "card_id": cid, "item_type": GameState.ItemType.CARD_STRIP})
-				check_output_overflow(output_buffer, GameState.ItemType.CARD_STRIP)
-			_auto_cycles += 1
-			if _auto_cycles >= 10 and randf() < mal_chance:
-				is_jammed = true
-				_auto_cycles = 0
-				GameState.play_error_sfx()
-				GameState.toast_message.emit("Störung am Auto-Schneider! [E] zum Beheben.")
-			else:
-				GameState.play_cut_sfx()
-			_sync_stacks()
-			_update_status_label()
-			GameState.state_changed.emit()
+	set_intern_working(false)
 
 
 func _complete_cut() -> void:

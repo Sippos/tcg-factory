@@ -132,8 +132,12 @@ func _sync_stacks() -> void:
 		sheet_visual.scale = Vector3(s, 1.0, s)
 
 
+func supports_intern() -> bool:
+	return true
+
+
 func _on_upgrade(id: String) -> void:
-	if id == "auto_print" or id == "sheet_size":
+	if id == "sheet_size":
 		_sync_auto_visual()
 		_sync_stacks()
 		_sync_press_plate_visual()
@@ -147,13 +151,12 @@ func _on_motif_updated() -> void:
 
 
 func _sync_auto_visual() -> void:
-	var show_auto := GameState.auto_print
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = show_auto
+		auto_machine_mesh.visible = false
 	if press_plate != null:
-		press_plate.visible = not show_auto
+		press_plate.visible = true
 	if roller_mesh != null:
-		roller_mesh.visible = not show_auto
+		roller_mesh.visible = true
 
 
 func _sync_roller_color() -> void:
@@ -209,14 +212,15 @@ func get_output_count() -> int:
 func get_prompt() -> String:
 	if is_jammed:
 		return "[E / Klick] STÖRUNG BEHEBEN! (Papierstau im Drucker)"
-	if GameState.auto_print:
+	if has_intern():
+		var iname := str(get_intern_data().get("name", "Praktikant"))
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.RAW_SHEET and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
-			return "[E / Klick] Druckbogen nehmen (%d bereit)" % output_buffer.size()
+			return "[E / Klick] Druckbogen nehmen (%d bereit) | %s arbeitet" % [output_buffer.size(), iname]
 		if GameState.held_type == GameState.ItemType.RAW_SHEET and GameState.held_count > 0:
-			return "[E / Klick] Rohbogen in Auto-Drucker legen (In: %d | Out: %d)" % [input_buffer, output_buffer.size()]
+			return "[E / Klick] Rohbogen einlegen (In: %d | Out: %d) | %s" % [input_buffer, output_buffer.size(), iname]
 		if output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
 			return "[E / Klick] Druckbogen nehmen (%d bereit)" % output_buffer.size()
-		return "Auto-Drucker (In: %d | Out: %d)" % [input_buffer, output_buffer.size()]
+		return "Drucktisch (%s: In %d | Out %d)" % [iname, input_buffer, output_buffer.size()]
 	else:
 		var raw_avail := input_buffer + (GameState.held_count if GameState.held_type == GameState.ItemType.RAW_SHEET else 0)
 		if raw_avail > 0:
@@ -227,7 +231,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	if is_jammed or GameState.auto_print:
+	if is_jammed or has_intern():
 		return ""
 	var raw_avail := input_buffer + (GameState.held_count if GameState.held_type == GameState.ItemType.RAW_SHEET else 0)
 	if raw_avail > 0 and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
@@ -248,7 +252,7 @@ func on_interact(player) -> void:
 		GameState.action_feedback.emit("Drucker-Störung behoben!", Color(0.35, 1.0, 0.55), true)
 		_update_status_label()
 		return
-	if GameState.auto_print:
+	if has_intern():
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.RAW_SHEET and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
 			_pickup_output_sheets()
 			return
@@ -455,43 +459,27 @@ func _advance_press(amount: float) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if GameState.auto_print:
-		if is_jammed:
-			_jam_spill_timer += delta
-			if _jam_spill_timer >= 2.8:
-				_jam_spill_timer = 0.0
-				if output_buffer.size() > 0:
-					var sp: Dictionary = output_buffer.pop_front()
-					GameState.request_floor_spill(GameState.ItemType.UNCUT_SHEET, float(sp.get("quality", 1.0)), int(sp.get("card_id", GameState.active_card_id)), global_position)
-					_sync_stacks()
-					_update_status_label()
-					GameState.state_changed.emit()
-				elif input_buffer > 0:
-					input_buffer -= 1
-					GameState.request_floor_spill(GameState.ItemType.RAW_SHEET, 1.0, GameState.active_card_id, global_position)
-					_sync_stacks()
-					_update_status_label()
-					GameState.state_changed.emit()
-			return
-		if input_buffer > 0:
-			_auto_timer += delta * GameState.get_print_speed_mult()
+	if has_intern():
+		var can_run := (not is_jammed) and input_buffer > 0 and output_buffer.size() < get_output_buffer_cap()
+		set_intern_working(can_run)
+		if can_run:
+			_auto_timer += delta * GameState.get_print_speed_mult() * get_intern_speed_mult()
 			if _auto_timer >= 1.2:
 				_auto_timer = 0.0
 				input_buffer -= 1
 				var cid := GameState.advance_print_card_rotation()
-				var q := 1.0
-				var mal_chance := GameState.get_malfunction_chance()
+				var q := 1.0 + get_intern_quality_bonus()
+				var mal_chance := GameState.get_malfunction_chance() * (1.0 - get_intern_jam_resist())
 				if randf() < mal_chance:
 					q = 0.55
 				output_buffer.append({"quality": q, "card_id": cid})
 				GameState.record_cards_printed(cid, GameState.get_cards_per_sheet(), q < 0.9)
-				check_output_overflow(output_buffer, GameState.ItemType.UNCUT_SHEET)
 				_auto_cycles += 1
 				if _auto_cycles >= 8 and randf() < mal_chance:
 					is_jammed = true
 					_auto_cycles = 0
 					GameState.play_error_sfx()
-					GameState.toast_message.emit("Störung am Auto-Drucker! [E] zum Beheben.")
+					GameState.toast_message.emit("Störung am Drucktisch! [E] zum Beheben.")
 				else:
 					GameState.play_print_sfx()
 				_sync_stacks()
@@ -501,6 +489,7 @@ func _process(delta: float) -> void:
 				if sheet_visual and not _has_sheet_on_bed:
 					sheet_visual.visible = false
 		return
+	set_intern_working(false)
 
 	if _minigame_active and _has_sheet_on_bed:
 		_anim_time += delta

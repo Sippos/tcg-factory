@@ -55,6 +55,7 @@ signal floor_item_spilled(item_type: int, quality: float, card_id: int, world_po
 signal finale_reached
 signal overdrive_changed(active: bool)
 signal truck_state_changed(phase: String, count: int, earned: float)
+signal interns_changed
 
 var money: float = 0.0
 var total_cards_sold: int = 0
@@ -162,12 +163,6 @@ const MAX_TABLE_COUNTS := {
 	"buy_merger": 6,
 }
 
-var auto_print: bool = false
-var auto_cut: bool = false
-var auto_punch: bool = false
-var auto_sort: bool = false
-var auto_holo: bool = false
-var auto_booster: bool = false
 var has_jumbo_roll: bool = true
 var has_offset_press: bool = false
 var has_hydraulic_punch: bool = false
@@ -178,6 +173,11 @@ var unlock_legendary: bool = false
 var unlock_mythic: bool = false
 var booster_foil: bool = false
 var conveyor_count: int = 0
+
+var hired_interns: Array[Dictionary] = []
+var intern_candidates: Array[Dictionary] = []
+var _next_intern_id: int = 1
+const INTERN_REROLL_BASE_COST := 45.0
 
 var overdrive_timer: float = 0.0
 var overdrive_cooldown: float = 0.0
@@ -243,6 +243,7 @@ func _ready() -> void:
 	load_settings()
 	_spawn_next_order()
 	load_game()
+	ensure_intern_candidates()
 	trend_card_id = active_card_id
 
 
@@ -1862,18 +1863,6 @@ func get_upgrade_cost(upgrade_id: String) -> float:
 			return 3200.0
 		"marketing":
 			return snappedf(160.0 * pow(2.2, marketing_level), 1.0)
-		"auto_print":
-			return 140.0
-		"auto_cut":
-			return 190.0
-		"auto_punch":
-			return 250.0
-		"auto_sort":
-			return 340.0
-		"auto_holo":
-			return 720.0
-		"auto_booster":
-			return 920.0
 		"unlock_rare":
 			return 220.0
 		"unlock_legendary":
@@ -1897,7 +1886,7 @@ func get_upgrade_cost(upgrade_id: String) -> float:
 
 func is_upgrade_unlocked(upgrade_id: String) -> bool:
 	match upgrade_id:
-		"auto_print", "print_speed", "sheet_size":
+		"print_speed", "sheet_size":
 			return has_print_table
 		"buy_jumbo_roll":
 			return false
@@ -1907,20 +1896,14 @@ func is_upgrade_unlocked(upgrade_id: String) -> bool:
 			return has_punch_table
 		"jam_reduction":
 			return has_print_table or has_cut_table or has_punch_table
-		"auto_cut", "miscut_collector":
+		"miscut_collector":
 			return has_cut_table
-		"auto_punch":
-			return has_punch_table
-		"auto_sort":
-			return has_sort_table
-		"auto_holo":
-			return has_holo_table
-		"auto_booster", "booster_foil":
+		"booster_foil":
 			return has_booster_table
 		"buy_grading_table":
 			return has_punch_table or has_craft_table
 		"vacuum_collector":
-			return auto_print or auto_cut or auto_punch
+			return has_print_table or has_cut_table or has_punch_table
 		"buy_conveyor", "conveyor_speed", "buy_splitter", "buy_merger":
 			return has_print_table or has_craft_table
 		"unlock_legendary":
@@ -1932,26 +1915,20 @@ func is_upgrade_unlocked(upgrade_id: String) -> bool:
 
 func get_upgrade_requirement_text(upgrade_id: String) -> String:
 	match upgrade_id:
-		"auto_print", "print_speed", "sheet_size", "buy_jumbo_roll":
+		"print_speed", "sheet_size", "buy_jumbo_roll":
 			return "Benötigt Drucktisch"
 		"buy_offset_press":
 			return "Benötigt 3x3 Druckbogen"
 		"buy_hydraulic_punch":
 			return "Benötigt Stanz-Station"
 		"jam_reduction":
-			return "Benötigt Auto-Maschine/Tisch"
-		"auto_cut", "miscut_collector":
+			return "Benötigt Druck-/Schneide-/Stanz-Tisch"
+		"miscut_collector":
 			return "Benötigt Schneidetisch"
-		"auto_punch":
-			return "Benötigt Stanz-Station"
-		"auto_sort":
-			return "Benötigt Sortier-/QC-Tisch"
-		"auto_holo":
-			return "Benötigt Holo-Veredler"
-		"auto_booster", "booster_foil":
+		"booster_foil":
 			return "Benötigt Booster-Tisch"
 		"vacuum_collector":
-			return "Benötigt 1 Auto-Maschine"
+			return "Benötigt ersten Tisch"
 		"conveyor_speed", "buy_splitter", "buy_merger":
 			return "Benötigt Druck- o. Basteltisch"
 		"unlock_legendary":
@@ -1979,18 +1956,6 @@ func get_upgrade_level_info(upgrade_id: String) -> Vector2i:
 			return Vector2i(sheet_size_level - 1, 3)
 		"marketing":
 			return Vector2i(marketing_level, 3)
-		"auto_print":
-			return Vector2i(1 if auto_print else 0, 1)
-		"auto_cut":
-			return Vector2i(1 if auto_cut else 0, 1)
-		"auto_punch":
-			return Vector2i(1 if auto_punch else 0, 1)
-		"auto_sort":
-			return Vector2i(1 if auto_sort else 0, 1)
-		"auto_holo":
-			return Vector2i(1 if auto_holo else 0, 1)
-		"auto_booster":
-			return Vector2i(1 if auto_booster else 0, 1)
 		"unlock_rare":
 			return Vector2i(1 if unlock_rare else 0, 1)
 		"unlock_legendary":
@@ -2042,18 +2007,6 @@ func is_upgrade_maxed(upgrade_id: String) -> bool:
 			return sheet_size_level >= 4
 		"marketing":
 			return marketing_level >= 3
-		"auto_print":
-			return auto_print
-		"auto_cut":
-			return auto_cut
-		"auto_punch":
-			return auto_punch
-		"auto_sort":
-			return auto_sort
-		"auto_holo":
-			return auto_holo
-		"auto_booster":
-			return auto_booster
 		"unlock_rare":
 			return unlock_rare
 		"unlock_legendary":
@@ -2147,18 +2100,6 @@ func buy_upgrade(upgrade_id: String) -> bool:
 			action_feedback.emit("DRUCKBOGEN VERGRÖSSERT: %s (%d Karten/Bogen)!" % [get_sheet_size_label(), get_cards_per_sheet()], Color(0.35, 0.95, 1.0), true)
 		"marketing":
 			marketing_level += 1
-		"auto_print":
-			auto_print = true
-		"auto_cut":
-			auto_cut = true
-		"auto_punch":
-			auto_punch = true
-		"auto_sort":
-			auto_sort = true
-		"auto_holo":
-			auto_holo = true
-		"auto_booster":
-			auto_booster = true
 		"unlock_rare":
 			unlock_rare = true
 		"unlock_legendary":
@@ -2416,12 +2357,10 @@ func perform_prestige() -> void:
 	overdrive_cooldown = 0.0
 	market_event_id = ""
 	market_event_timer = 0.0
-	auto_print = false
-	auto_cut = false
-	auto_punch = false
-	auto_sort = false
-	auto_holo = false
-	auto_booster = false
+	hired_interns.clear()
+	intern_candidates.clear()
+	_next_intern_id = 1
+	ensure_intern_candidates()
 	has_jumbo_roll = true
 	has_offset_press = false
 	has_hydraulic_punch = false
@@ -2977,7 +2916,7 @@ func get_factory_rank() -> String:
 		return "6/7 TCG-Manufaktur"
 	if has_booster_table or has_sort_table or has_grading_table:
 		return "5/7 Booster- & QC-Werk"
-	if auto_print or auto_cut or auto_punch or hall_level >= 2:
+	if hired_interns.size() >= 1 or hall_level >= 2:
 		return "4/7 Fließband-Automatik"
 	if has_print_table and has_cut_table and has_punch_table:
 		return "3/7 Handdruck-Studio"
@@ -3052,12 +2991,9 @@ func export_state_dict() -> Dictionary:
 		"has_grading_table": has_grading_table,
 		"has_holo_table": has_holo_table,
 		"has_booster_table": has_booster_table,
-		"auto_print": auto_print,
-		"auto_cut": auto_cut,
-		"auto_punch": auto_punch,
-		"auto_sort": auto_sort,
-		"auto_holo": auto_holo,
-		"auto_booster": auto_booster,
+		"hired_interns": hired_interns.duplicate(true),
+		"intern_candidates": intern_candidates.duplicate(true),
+		"next_intern_id": _next_intern_id,
 		"has_jumbo_roll": has_jumbo_roll,
 		"has_offset_press": has_offset_press,
 		"has_hydraulic_punch": has_hydraulic_punch,
@@ -3168,12 +3104,20 @@ func import_state_dict(data: Dictionary, is_network_sync: bool = false) -> void:
 		table_counts["buy_grading_table"] = 1 if has_grading_table else 0
 		table_counts["buy_holo_table"] = 1 if has_holo_table else 0
 		table_counts["buy_booster_table"] = 1 if has_booster_table else 0
-	auto_print = bool(data.get("auto_print", false))
-	auto_cut = bool(data.get("auto_cut", false))
-	auto_punch = bool(data.get("auto_punch", false))
-	auto_sort = bool(data.get("auto_sort", false))
-	auto_holo = bool(data.get("auto_holo", false))
-	auto_booster = bool(data.get("auto_booster", false))
+	hired_interns.clear()
+	var saved_interns = data.get("hired_interns", [])
+	if typeof(saved_interns) == TYPE_ARRAY:
+		for entry in saved_interns:
+			if typeof(entry) == TYPE_DICTIONARY:
+				hired_interns.append((entry as Dictionary).duplicate(true))
+	intern_candidates.clear()
+	var saved_cands = data.get("intern_candidates", [])
+	if typeof(saved_cands) == TYPE_ARRAY:
+		for entry in saved_cands:
+			if typeof(entry) == TYPE_DICTIONARY:
+				intern_candidates.append((entry as Dictionary).duplicate(true))
+	_next_intern_id = int(data.get("next_intern_id", hired_interns.size() + 1))
+	ensure_intern_candidates()
 	has_jumbo_roll = bool(data.get("has_jumbo_roll", true))
 	has_offset_press = bool(data.get("has_offset_press", false))
 	has_hydraulic_punch = bool(data.get("has_hydraulic_punch", false))
@@ -3229,7 +3173,7 @@ func import_state_dict(data: Dictionary, is_network_sync: bool = false) -> void:
 	var saved_unix := int(data.get("saved_unix", 0))
 	var now_unix := int(Time.get_unix_time_from_system())
 	if saved_unix > 0 and now_unix > saved_unix + 30:
-		var auto_count := int(auto_print) + int(auto_cut) + int(auto_punch)
+		var auto_count := mini(4, hired_interns.size())
 		if auto_count > 0:
 			var elapsed := mini(now_unix - saved_unix, 14400)
 			var cards_per_sec := (0.22 * float(auto_count) / 3.0) * get_machine_speed_mult() * (float(get_cards_per_sheet()) / 4.0)
@@ -3299,12 +3243,10 @@ func reset_save() -> void:
 	overdrive_cooldown = 0.0
 	market_event_id = ""
 	market_event_timer = 0.0
-	auto_print = false
-	auto_cut = false
-	auto_punch = false
-	auto_sort = false
-	auto_holo = false
-	auto_booster = false
+	hired_interns.clear()
+	intern_candidates.clear()
+	_next_intern_id = 1
+	ensure_intern_candidates()
 	has_jumbo_roll = true
 	has_offset_press = false
 	has_hydraulic_punch = false
@@ -3329,3 +3271,211 @@ func reset_save() -> void:
 	prestige_triggered.emit()
 	state_changed.emit()
 	action_feedback.emit("SPIELSTAND ZURÜCKGESETZT", Color(0.95, 0.45, 0.35), false)
+
+
+# === INTERN / PRAKTIKANTEN SYSTEM ===
+
+const INTERN_FIRST_NAMES := [
+	"Lena", "Tim", "Mila", "Jonas", "Sora", "Kaito", "Noah", "Emil",
+	"Nora", "Felix", "Maya", "Lukas", "Hana", "Leo", "Clara", "Ben",
+	"Zoe", "Max", "Yuki", "Paul", "Sofia", "Jan", "Mira", "Oskar",
+]
+const INTERN_LAST_INITIALS := ["M.", "K.", "S.", "B.", "W.", "T.", "R.", "H.", "L.", "N.", "V.", "P."]
+const INTERN_TRAITS := [
+	"Koffein-Junkie", "Ruhige Hand", "Adlerauge", "Fließband-Profi",
+	"Präzisions-Nerd", "Schnellläufer", "Ordnungshüter", "Foil-Spezialist",
+	"Nachtschicht-Ass", "Karten-Sammler", "Multitasker", "Perfektionist",
+]
+
+
+func get_max_interns() -> int:
+	return 4 + hall_level * 3
+
+
+func get_intern_reroll_cost() -> float:
+	return snappedf(INTERN_REROLL_BASE_COST + float(hired_interns.size()) * 12.0, 5.0)
+
+
+func get_intern_rarity_color(rarity: String) -> Color:
+	match rarity:
+		"Meister":
+			return Color(1.0, 0.78, 0.22)
+		"Profi":
+			return Color(0.76, 0.46, 1.0)
+		"Talent":
+			return Color(0.28, 0.76, 1.0)
+		_:
+			return Color(0.68, 0.75, 0.84)
+
+
+func _roll_one_intern(force_rarity: String = "") -> Dictionary:
+	var rarity := force_rarity
+	if rarity == "":
+		var r := randf()
+		if r < 0.03:
+			rarity = "Meister"
+		elif r < 0.16:
+			rarity = "Profi"
+		elif r < 0.46:
+			rarity = "Talent"
+		else:
+			rarity = "Azubi"
+
+	var speed := 1.0
+	var q_bonus := 0.0
+	var jam_res := 0.1
+	var cost := 100.0
+	match rarity:
+		"Meister":
+			speed = snappedf(randf_range(1.75, 2.15), 0.05)
+			q_bonus = snappedf(randf_range(0.26, 0.40), 0.02)
+			jam_res = snappedf(randf_range(0.70, 0.88), 0.02)
+			cost = snappedf(randf_range(650.0, 900.0), 10.0)
+		"Profi":
+			speed = snappedf(randf_range(1.40, 1.72), 0.05)
+			q_bonus = snappedf(randf_range(0.15, 0.25), 0.02)
+			jam_res = snappedf(randf_range(0.48, 0.68), 0.02)
+			cost = snappedf(randf_range(340.0, 480.0), 10.0)
+		"Talent":
+			speed = snappedf(randf_range(1.12, 1.38), 0.05)
+			q_bonus = snappedf(randf_range(0.06, 0.14), 0.02)
+			jam_res = snappedf(randf_range(0.25, 0.45), 0.02)
+			cost = snappedf(randf_range(180.0, 260.0), 5.0)
+		_:
+			speed = snappedf(randf_range(0.85, 1.10), 0.05)
+			q_bonus = snappedf(randf_range(0.00, 0.05), 0.02)
+			jam_res = snappedf(randf_range(0.05, 0.20), 0.02)
+			cost = snappedf(randf_range(95.0, 140.0), 5.0)
+
+	var fname: String = INTERN_FIRST_NAMES[randi() % INTERN_FIRST_NAMES.size()]
+	var lname: String = INTERN_LAST_INITIALS[randi() % INTERN_LAST_INITIALS.size()]
+	var trait_name: String = INTERN_TRAITS[randi() % INTERN_TRAITS.size()]
+	var iid := "intern_%d" % _next_intern_id
+	_next_intern_id += 1
+	return {
+		"id": iid,
+		"name": "%s %s" % [fname, lname],
+		"rarity": rarity,
+		"trait": trait_name,
+		"speed_mult": speed,
+		"quality_bonus": q_bonus,
+		"jam_resist": jam_res,
+		"cost": cost,
+	}
+
+
+func ensure_intern_candidates() -> void:
+	while intern_candidates.size() < 3:
+		intern_candidates.append(_roll_one_intern())
+
+
+func reroll_intern_candidates(free: bool = false) -> bool:
+	var cost := 0.0 if free else get_intern_reroll_cost()
+	if cost > 0.0 and money < cost:
+		play_error_sfx()
+		toast_message.emit("Nicht genug Geld für Reroll (%.0f € benötigt)!" % cost)
+		return false
+	if cost > 0.0:
+		money = snappedf(money - cost, 0.1)
+	intern_candidates.clear()
+	for _i in range(3):
+		intern_candidates.append(_roll_one_intern())
+	if not free:
+		play_tick_sfx(0.9)
+	interns_changed.emit()
+	state_changed.emit()
+	save_game()
+	return true
+
+
+func hire_intern(candidate_idx: int) -> Dictionary:
+	if candidate_idx < 0 or candidate_idx >= intern_candidates.size():
+		return {}
+	if hired_interns.size() >= get_max_interns():
+		play_error_sfx()
+		toast_message.emit("Personal-Limit erreicht (%d/%d)! Halle vergrößern." % [hired_interns.size(), get_max_interns()])
+		return {}
+	var cand: Dictionary = intern_candidates[candidate_idx]
+	var cost := float(cand.get("cost", 100.0))
+	if money < cost:
+		play_error_sfx()
+		toast_message.emit("Nicht genug Geld! (%.0f € benötigt)" % cost)
+		return {}
+	money = snappedf(money - cost, 0.1)
+	var hired := cand.duplicate(true)
+	hired_interns.append(hired)
+	intern_candidates.remove_at(candidate_idx)
+	intern_candidates.append(_roll_one_intern())
+	play_cash_sfx()
+	action_feedback.emit("PRAKTIKANT EINGESTELLT: %s (%s)" % [str(hired["name"]), str(hired["rarity"])], get_intern_rarity_color(str(hired["rarity"])), true)
+	interns_changed.emit()
+	state_changed.emit()
+	save_game()
+	return hired
+
+
+func fire_intern(intern_id: String) -> float:
+	for i in range(hired_interns.size()):
+		var it: Dictionary = hired_interns[i]
+		if str(it.get("id", "")) == intern_id:
+			unassign_intern(intern_id)
+			var refund := snappedf(float(it.get("cost", 100.0)) * 0.5, 1.0)
+			hired_interns.remove_at(i)
+			money = snappedf(money + refund, 0.1)
+			play_cash_sfx()
+			toast_message.emit("%s entlassen (+%.0f € Abfindung zurück)" % [str(it.get("name", "Praktikant")), refund])
+			interns_changed.emit()
+			state_changed.emit()
+			save_game()
+			return refund
+	return 0.0
+
+
+func get_intern(intern_id: String) -> Dictionary:
+	if intern_id == "":
+		return {}
+	for it in hired_interns:
+		if str(it.get("id", "")) == intern_id:
+			return it
+	return {}
+
+
+func get_station_for_intern(intern_id: String) -> Node3D:
+	if intern_id == "" or world_node == null or not world_node.has_method("get_workable_stations"):
+		return null
+	var stations: Array = world_node.get_workable_stations()
+	for st in stations:
+		if st != null and is_instance_valid(st) and "assigned_intern_id" in st and str(st.assigned_intern_id) == intern_id:
+			return st
+	return null
+
+
+func unassign_intern(intern_id: String) -> void:
+	if intern_id == "" or world_node == null or not world_node.has_method("get_workable_stations"):
+		return
+	var stations: Array = world_node.get_workable_stations()
+	for st in stations:
+		if st != null and is_instance_valid(st) and "assigned_intern_id" in st and str(st.assigned_intern_id) == intern_id:
+			if st.has_method("set_assigned_intern"):
+				st.set_assigned_intern("")
+	interns_changed.emit()
+	state_changed.emit()
+
+
+func assign_intern_to_station(intern_id: String, station: Node) -> bool:
+	if station == null or not is_instance_valid(station) or not station.has_method("set_assigned_intern"):
+		return false
+	if intern_id != "" and get_intern(intern_id).is_empty():
+		return false
+	if intern_id != "":
+		unassign_intern(intern_id)
+	station.set_assigned_intern(intern_id)
+	if intern_id != "":
+		var it := get_intern(intern_id)
+		play_pickup_sfx()
+		var st_name := str(station.station_name) if "station_name" in station else "Station"
+		toast_message.emit("%s arbeitet jetzt an: %s" % [str(it.get("name", "Praktikant")), st_name])
+	interns_changed.emit()
+	state_changed.emit()
+	save_game()
+	return true

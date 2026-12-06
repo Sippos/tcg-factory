@@ -120,31 +120,23 @@ func _on_prestige() -> void:
 	_update_status_label()
 
 
+func supports_intern() -> bool:
+	return true
+
+
 func _process(delta: float) -> void:
 	super._process(delta)
 	if not visible:
+		set_intern_working(false)
 		return
 	if is_jammed:
-		_jam_spill_timer += delta
-		if _jam_spill_timer >= 2.8:
-			_jam_spill_timer = 0.0
-			if output_buffer.size() > 0:
-				var sp: Dictionary = output_buffer.pop_front()
-				GameState.request_floor_spill(GameState.ItemType.FINISHED_CARD, float(sp.get("quality", 1.0)), int(sp.get("card_id", GameState.active_card_id)), global_position)
-				_sync_stacks()
-				_update_status_label()
-				GameState.state_changed.emit()
-			elif input_buffer.size() > 0:
-				var sp2: Dictionary = input_buffer.pop_front()
-				var itype := GameState.ItemType.UNCUT_SHEET if bool(sp2.get("is_sheet", true)) else GameState.ItemType.CARD_STRIP
-				GameState.request_floor_spill(itype, float(sp2.get("quality", 1.0)), int(sp2.get("card_id", GameState.active_card_id)), global_position)
-				_sync_stacks()
-				_update_status_label()
-				GameState.state_changed.emit()
+		set_intern_working(false)
 		return
 
-	if input_buffer.size() > 0:
-		_auto_timer += delta * GameState.get_machine_speed_mult() * 2.2
+	var can_run := input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
+	set_intern_working(has_intern() and can_run)
+	if can_run:
+		_auto_timer += delta * GameState.get_machine_speed_mult() * 2.2 * get_intern_speed_mult()
 		if _auto_timer >= 0.95:
 			_auto_timer = 0.0
 			if _ram_part != null:
@@ -152,16 +144,15 @@ func _process(delta: float) -> void:
 				tw.tween_property(_ram_part, "position:y", _ram_base_y - 0.19, 0.08)
 				tw.tween_property(_ram_part, "position:y", _ram_base_y, 0.18)
 			var item: Dictionary = input_buffer.pop_front()
-			var q := float(item.get("quality", 1.0))
+			var q := float(item.get("quality", 1.0)) + get_intern_quality_bonus()
 			var cid := int(item.get("card_id", GameState.active_card_id))
 			var is_sheet := bool(item.get("is_sheet", true))
-			var mal_chance := GameState.get_malfunction_chance() * 0.55
+			var mal_chance := GameState.get_malfunction_chance() * 0.55 * (1.0 - get_intern_jam_resist())
 			if randf() < mal_chance:
 				q = minf(q, 0.68)
 			var cards_out := GameState.get_cards_per_sheet() if is_sheet else GameState.get_cards_per_strip()
 			for _k in range(cards_out):
 				output_buffer.append({"quality": q, "card_id": cid})
-			check_output_overflow(output_buffer, GameState.ItemType.FINISHED_CARD)
 			if q < 0.9:
 				GameState.record_punch_misprint(cid, cards_out)
 			_auto_cycles += 1

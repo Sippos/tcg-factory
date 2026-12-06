@@ -413,8 +413,13 @@ func _clear_build_hover() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_B and (mode == Mode.FPS or mode == Mode.BUILD_EDIT):
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B and (mode == Mode.FPS or mode == Mode.BUILD_EDIT):
 		toggle_build_mode()
+		return
+
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and (mode == Mode.FPS or mode == Mode.UI_MENU):
+		if _hud != null and _hud.has_method("toggle_intern_panel"):
+			_hud.toggle_intern_panel()
 		return
 
 	if event is InputEventKey and event.pressed and event.keycode == KEY_V and mode == Mode.FPS and GameState.vacuum_collector:

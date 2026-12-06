@@ -133,6 +133,12 @@ var _build_demolish_active: bool = false
 var _build_cursor_unlocked: bool = false
 var _build_target_has: bool = false
 var _build_target_name: String = ""
+var _intern_btn: Button
+var _intern_panel: PanelContainer
+var _intern_header_lbl: Label
+var _intern_reroll_btn: Button
+var _intern_cand_row: HBoxContainer
+var _intern_roster_vb: VBoxContainer
 var _build_edit_uid: String = ""
 var _replace_panel: PanelContainer
 var _replace_list: VBoxContainer
@@ -182,6 +188,7 @@ func _ready() -> void:
 	GameState.action_feedback.connect(_on_action_feedback)
 	GameState.finale_reached.connect(_on_finale_reached)
 	GameState.settings_changed.connect(_on_settings_changed)
+	GameState.interns_changed.connect(_refresh_intern_panel)
 	NetworkManager.room_updated.connect(_refresh_coop_panel)
 	NetworkManager.connection_changed.connect(func(_c): _refresh_coop_panel())
 	NetworkManager.room_error.connect(_on_coop_error)
@@ -210,13 +217,13 @@ func _get_ui_sprite(id: String) -> Texture2D:
 	var sprite_name := ""
 	match id:
 		"buy_craft_table": sprite_name = "craft_table"
-		"buy_print_table", "auto_print", "print_speed", "sheet_size": sprite_name = "print_station"
-		"buy_cut_table", "auto_cut", "miscut_collector": sprite_name = "cut_table"
-		"buy_punch_table", "auto_punch", "jam_reduction": sprite_name = "punch_table"
-		"buy_sort_table", "auto_sort": sprite_name = "sort_table"
+		"buy_print_table", "print_speed", "sheet_size": sprite_name = "print_station"
+		"buy_cut_table", "miscut_collector": sprite_name = "cut_table"
+		"buy_punch_table", "jam_reduction": sprite_name = "punch_table"
+		"buy_sort_table": sprite_name = "sort_table"
 		"buy_grading_table": sprite_name = "grading_table"
-		"buy_holo_table", "auto_holo": sprite_name = "holo_table"
-		"buy_booster_table", "auto_booster", "booster_foil": sprite_name = "booster_table"
+		"buy_holo_table": sprite_name = "holo_table"
+		"buy_booster_table", "booster_foil": sprite_name = "booster_table"
 		"buy_basket", "vacuum_collector": sprite_name = "basket"
 		"buy_jumbo_roll": sprite_name = "jumbo_roll"
 		"buy_offset_press": sprite_name = "offset_press"
@@ -379,6 +386,7 @@ func _build_ui() -> void:
 	_build_motif_editor(root)
 	_build_upgrade_panel(root)
 	_build_terminal_panel(root)
+	_build_intern_panel(root)
 	_build_catalog_panel(root)
 	_build_pack_open_panel(root)
 	_build_finale_panel(root)
@@ -821,12 +829,25 @@ func _build_touch_controls(root: Control) -> void:
 	)
 	root.add_child(_touch_build_btn)
 
+	# Top-right Team / Praktikanten button
+	_intern_btn = Button.new()
+	_intern_btn.text = "TEAM [P]"
+	_intern_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_intern_btn.offset_left = -336
+	_intern_btn.offset_right = -234
+	_intern_btn.offset_top = 16
+	_intern_btn.offset_bottom = 52
+	_intern_btn.theme_type_variation = &"SecondaryOutlineButton"
+	_intern_btn.visible = true
+	_intern_btn.pressed.connect(toggle_intern_panel)
+	root.add_child(_intern_btn)
+
 	# Top-right Vacuum toggle button (FPS, when unlocked)
 	_touch_vacuum_btn = Button.new()
 	_touch_vacuum_btn.text = "SAUGER"
 	_touch_vacuum_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_touch_vacuum_btn.offset_left = -338
-	_touch_vacuum_btn.offset_right = -234
+	_touch_vacuum_btn.offset_left = -444
+	_touch_vacuum_btn.offset_right = -344
 	_touch_vacuum_btn.offset_top = 16
 	_touch_vacuum_btn.offset_bottom = 52
 	_touch_vacuum_btn.theme_type_variation = &"UtilityFlatButton"
@@ -971,6 +992,9 @@ func on_player_mode_changed(new_mode: int) -> void:
 	if _touch_build_btn != null:
 		_touch_build_btn.visible = (new_mode == PlayerScript.Mode.FPS or is_build)
 		_touch_build_btn.text = "Fertig" if is_build else "Bau [B]"
+	if _intern_btn != null:
+		_intern_btn.visible = (new_mode == PlayerScript.Mode.FPS or new_mode == PlayerScript.Mode.UI_MENU)
+		_intern_btn.text = "TEAM (%d)" % GameState.hired_interns.size()
 	if _touch_vacuum_btn != null:
 		_touch_vacuum_btn.visible = _touch_enabled and new_mode == PlayerScript.Mode.FPS and GameState.vacuum_collector
 		_touch_vacuum_btn.text = "Sauger: AN" if vac_eq else "Sauger"
@@ -1011,6 +1035,10 @@ func on_player_mode_changed(new_mode: int) -> void:
 	if new_mode != PlayerScript.Mode.UI_MENU:
 		if _upgrade_panel != null:
 			_upgrade_panel.visible = false
+		if _intern_panel != null:
+			_intern_panel.visible = false
+		if _intern_panel != null:
+			_intern_panel.visible = false
 		if _terminal_panel != null:
 			_terminal_panel.visible = false
 		if _catalog_panel != null:
@@ -1078,6 +1106,14 @@ func _build_upgrade_panel(root: Control) -> void:
 	tab_pre_btn.theme_type_variation = &"SecondaryOutlineButton"
 	tab_row.add_child(tab_pre_btn)
 
+	var tab_intern_btn := Button.new()
+	tab_intern_btn.text = "PRAKTIKANTEN [P]"
+	tab_intern_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_intern_btn.custom_minimum_size = Vector2(0, 34)
+	tab_intern_btn.theme_type_variation = &"SecondaryOutlineButton"
+	tab_intern_btn.pressed.connect(open_intern_panel)
+	tab_row.add_child(tab_intern_btn)
+
 	_upgrade_tab_scroll = ScrollContainer.new()
 	_upgrade_tab_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer_vbox.add_child(_upgrade_tab_scroll)
@@ -1087,7 +1123,7 @@ func _build_upgrade_panel(root: Control) -> void:
 	_skill_canvas.draw.connect(_on_skill_canvas_draw)
 	_upgrade_tab_scroll.add_child(_skill_canvas)
 
-	# 4-branch skill tree with parent->child Fog-of-War
+	# 3-branch skill tree with parent->child Fog-of-War (automation is handled by Interns)
 	var nodes := [
 		# Col 0: Handwerk & Wert
 		["carry_tier", "Tragekapazität x2", Vector2(12, 16), ""],
@@ -1095,24 +1131,17 @@ func _build_upgrade_panel(root: Control) -> void:
 		["unlock_rare", "Rare-Karten (1.8x)", Vector2(12, 228), "card_value"],
 		["unlock_legendary", "Legendary (3.5x)", Vector2(12, 334), "unlock_rare"],
 		["unlock_mythic", "Mythic 1-of-1 (6x)", Vector2(12, 440), "unlock_legendary"],
-		# Col 1: Druck & Bogengröße
-		["auto_print", "Auto-Druckwalze", Vector2(174, 16), ""],
-		["print_speed", "Maschinen-Tempo", Vector2(174, 122), "auto_print"],
-		["sheet_size", "Großbogen (3x3..10x10)", Vector2(174, 228), "print_speed"],
-		# Col 2: Automatisierung
-		["auto_cut", "Auto-Schneider", Vector2(336, 16), ""],
-		["auto_punch", "Auto-Stanze", Vector2(336, 122), "auto_cut"],
-		["auto_sort", "Auto-QC-Tisch", Vector2(336, 228), "auto_punch"],
-		["auto_holo", "Auto-Holo-Presse", Vector2(336, 334), "auto_sort"],
-		["auto_booster", "Auto-Booster", Vector2(336, 440), "auto_holo"],
-		["booster_foil", "Holo-Booster-Folie", Vector2(336, 546), "auto_booster"],
-		# Col 3: Spezial & Halle
-		["vacuum_collector", "Hand-Sauger [V]", Vector2(498, 16), ""],
-		["conveyor_speed", "Fließband-Tempo", Vector2(498, 122), ""],
-		["jam_reduction", "Kalibrierung", Vector2(498, 228), ""],
-		["miscut_collector", "Miscut-Sammler", Vector2(498, 334), ""],
-		["marketing", "Marketing (+Hype)", Vector2(498, 440), ""],
-		["expand_hall", "Halle vergrößern", Vector2(498, 546), ""],
+		# Col 1: Druck & Veredelung
+		["print_speed", "Maschinen-Tempo", Vector2(214, 16), ""],
+		["sheet_size", "Großbogen (3x3..10x10)", Vector2(214, 122), "print_speed"],
+		["booster_foil", "Holo-Booster-Folie", Vector2(214, 228), ""],
+		["conveyor_speed", "Fließband-Tempo", Vector2(214, 334), ""],
+		["jam_reduction", "Kalibrierung", Vector2(214, 440), ""],
+		# Col 2: Spezial & Halle
+		["vacuum_collector", "Hand-Sauger [V]", Vector2(416, 16), ""],
+		["miscut_collector", "Miscut-Sammler", Vector2(416, 122), ""],
+		["marketing", "Marketing (+Hype)", Vector2(416, 228), ""],
+		["expand_hall", "Halle vergrößern", Vector2(416, 334), ""],
 	]
 	_skill_edges.clear()
 	var pos_map := {}
@@ -1875,14 +1904,8 @@ func _get_build_dock_items(tab_idx: int) -> Array:
 				["unlock_rare", "Rare-Karten"],
 				["unlock_legendary", "Legendary"],
 				["unlock_mythic", "Mythic 1-of-1"],
-				["auto_print", "Auto-Druckwalze"],
 				["print_speed", "Maschinen-Tempo"],
 				["sheet_size", "Grossbogen"],
-				["auto_cut", "Auto-Schneider"],
-				["auto_punch", "Auto-Stanze"],
-				["auto_sort", "Auto-QC-Tisch"],
-				["auto_holo", "Auto-Holo-Presse"],
-				["auto_booster", "Auto-Booster"],
 				["booster_foil", "Holo-Booster"],
 				["vacuum_collector", "Hand-Sauger [V]"],
 				["jam_reduction", "Kalibrierung"],
@@ -2150,6 +2173,8 @@ func open_upgrade_panel() -> void:
 		_terminal_panel.visible = false
 	if _catalog_panel != null:
 		_catalog_panel.visible = false
+	if _intern_panel != null:
+		_intern_panel.visible = false
 	_upgrade_panel.visible = true
 	if _player != null:
 		_player.set_ui_menu_mode(true)
@@ -2176,12 +2201,40 @@ func open_card_catalog() -> void:
 	_refresh_catalog()
 
 
+func open_intern_panel() -> void:
+	if _intern_panel == null:
+		return
+	if _upgrade_panel != null:
+		_upgrade_panel.visible = false
+	if _terminal_panel != null:
+		_terminal_panel.visible = false
+	if _catalog_panel != null:
+		_catalog_panel.visible = false
+	if _ingame_menu_panel != null:
+		_ingame_menu_panel.visible = false
+	_intern_panel.visible = true
+	if _player != null:
+		_player.set_ui_menu_mode(true)
+	_refresh_intern_panel()
+
+
+func toggle_intern_panel() -> void:
+	if _intern_panel == null:
+		return
+	if _intern_panel.visible:
+		close_upgrade_panel()
+	else:
+		open_intern_panel()
+
+
 func close_upgrade_panel() -> void:
 	_upgrade_panel.visible = false
 	if _terminal_panel != null:
 		_terminal_panel.visible = false
 	if _catalog_panel != null:
 		_catalog_panel.visible = false
+	if _intern_panel != null:
+		_intern_panel.visible = false
 	if _pack_open_panel != null:
 		_pack_open_panel.visible = false
 	if _ingame_menu_panel != null:
@@ -2201,6 +2254,8 @@ func toggle_ingame_menu() -> void:
 	if next_vis:
 		if _upgrade_panel != null:
 			_upgrade_panel.visible = false
+		if _intern_panel != null:
+			_intern_panel.visible = false
 		if _terminal_panel != null:
 			_terminal_panel.visible = false
 		if _catalog_panel != null:
@@ -3210,6 +3265,10 @@ func _refresh_stats() -> void:
 
 	if _build_edit_panel != null and _build_edit_panel.visible:
 		_refresh_build_dock()
+	if _intern_btn != null:
+		_intern_btn.text = "TEAM (%d)" % GameState.hired_interns.size()
+	if _intern_panel != null and _intern_panel.visible:
+		_refresh_intern_panel()
 
 	if _skill_canvas != null:
 		_skill_canvas.queue_redraw()
@@ -3460,6 +3519,8 @@ func toggle_coop_panel() -> void:
 	if show_panel:
 		if _upgrade_panel != null:
 			_upgrade_panel.visible = false
+		if _intern_panel != null:
+			_intern_panel.visible = false
 		_refresh_coop_panel()
 	_coop_panel.visible = show_panel
 	if _player != null:
@@ -3498,3 +3559,227 @@ func _on_coop_error(msg: String) -> void:
 		_coop_status_lbl.text = "Fehler: " + msg
 		_coop_status_lbl.modulate = Color(1.0, 0.45, 0.40)
 	_show_toast(msg)
+
+
+func _build_intern_panel(root: Control) -> void:
+	_intern_panel = PanelContainer.new()
+	_intern_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_intern_panel.offset_left = -370
+	_intern_panel.offset_right = 370
+	_intern_panel.offset_top = -270
+	_intern_panel.offset_bottom = 270
+	_intern_panel.visible = false
+	_intern_panel.theme_type_variation = &"SlateModalPanel"
+	root.add_child(_intern_panel)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	_intern_panel.add_child(outer)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 8)
+	outer.add_child(hdr_row)
+
+	_intern_header_lbl = Label.new()
+	_intern_header_lbl.text = "PRAKTIKANTEN-TERMINAL"
+	_intern_header_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_intern_header_lbl.theme_type_variation = &"MonoTelemetry"
+	_intern_header_lbl.add_theme_font_size_override("font_size", 16)
+	_intern_header_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
+	hdr_row.add_child(_intern_header_lbl)
+
+	_intern_reroll_btn = Button.new()
+	_intern_reroll_btn.text = "NEU WÜRFELN (45 €)"
+	_intern_reroll_btn.custom_minimum_size = Vector2(180, 34)
+	_intern_reroll_btn.theme_type_variation = &"SecondaryOutlineButton"
+	_intern_reroll_btn.pressed.connect(func():
+		GameState.reroll_intern_candidates(false)
+		_refresh_intern_panel()
+	)
+	hdr_row.add_child(_intern_reroll_btn)
+
+	var close_btn := Button.new()
+	close_btn.text = "X"
+	close_btn.custom_minimum_size = Vector2(36, 34)
+	close_btn.theme_type_variation = &"UtilityFlatButton"
+	close_btn.pressed.connect(close_upgrade_panel)
+	hdr_row.add_child(close_btn)
+
+	var cand_title := Label.new()
+	cand_title.text = "BEWERBER-POOL (Kaufen oder neu würfeln)"
+	cand_title.theme_type_variation = &"MonoTelemetry"
+	cand_title.add_theme_font_size_override("font_size", 12)
+	cand_title.add_theme_color_override("font_color", Color(0.70, 0.74, 0.80))
+	outer.add_child(cand_title)
+
+	_intern_cand_row = HBoxContainer.new()
+	_intern_cand_row.add_theme_constant_override("separation", 8)
+	_intern_cand_row.custom_minimum_size = Vector2(0, 148)
+	outer.add_child(_intern_cand_row)
+
+	var roster_title := Label.new()
+	roster_title.text = "DEIN TEAM & STATIONS-ZUWEISUNG"
+	roster_title.theme_type_variation = &"MonoTelemetry"
+	roster_title.add_theme_font_size_override("font_size", 12)
+	roster_title.add_theme_color_override("font_color", Color(0.70, 0.74, 0.80))
+	outer.add_child(roster_title)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(scroll)
+
+	_intern_roster_vb = VBoxContainer.new()
+	_intern_roster_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_intern_roster_vb.add_theme_constant_override("separation", 6)
+	scroll.add_child(_intern_roster_vb)
+
+
+func _refresh_intern_panel() -> void:
+	if _intern_panel == null or _intern_cand_row == null or _intern_roster_vb == null:
+		return
+	GameState.ensure_intern_candidates()
+	if _intern_header_lbl != null:
+		_intern_header_lbl.text = "PRAKTIKANTEN-TERMINAL (%d/%d Team)" % [GameState.hired_interns.size(), GameState.get_max_interns()]
+	if _intern_reroll_btn != null:
+		var rcost := GameState.get_intern_reroll_cost()
+		_intern_reroll_btn.text = "NEU WÜRFELN (%.0f €)" % rcost
+		_intern_reroll_btn.disabled = GameState.money < rcost
+
+	for ch in _intern_cand_row.get_children():
+		ch.queue_free()
+	var team_full := GameState.hired_interns.size() >= GameState.get_max_interns()
+	for i in range(GameState.intern_candidates.size()):
+		var c: Dictionary = GameState.intern_candidates[i]
+		var rarity := str(c.get("rarity", "Azubi"))
+		var col := GameState.get_intern_rarity_color(rarity)
+		var cost := float(c.get("cost", 100.0))
+
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.theme_type_variation = &"HudLedgerPanel"
+		_intern_cand_row.add_child(card)
+
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 4)
+		card.add_child(vb)
+
+		var top_lbl := Label.new()
+		top_lbl.text = "%s [%s]" % [str(c.get("name", "Praktikant")), rarity]
+		top_lbl.add_theme_font_size_override("font_size", 14)
+		top_lbl.add_theme_color_override("font_color", col)
+		vb.add_child(top_lbl)
+
+		var trait_lbl := Label.new()
+		trait_lbl.text = str(c.get("trait", ""))
+		trait_lbl.add_theme_font_size_override("font_size", 11)
+		trait_lbl.add_theme_color_override("font_color", Color(0.70, 0.74, 0.80))
+		vb.add_child(trait_lbl)
+
+		var stats_lbl := Label.new()
+		stats_lbl.text = "Tempo: %.2fx\nQualität: +%d%%\nStör.-Schutz: %d%%" % [
+			float(c.get("speed_mult", 1.0)),
+			int(round(float(c.get("quality_bonus", 0.0)) * 100.0)),
+			int(round(float(c.get("jam_resist", 0.0)) * 100.0)),
+		]
+		stats_lbl.add_theme_font_size_override("font_size", 12)
+		stats_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
+		vb.add_child(stats_lbl)
+
+		var hire_btn := Button.new()
+		hire_btn.text = "VOLL" if team_full else ("EINSTELLEN (%.0f €)" % cost)
+		hire_btn.custom_minimum_size = Vector2(0, 32)
+		hire_btn.theme_type_variation = &"PrimaryStampButton"
+		hire_btn.disabled = team_full or (GameState.money < cost)
+		var idx := i
+		hire_btn.pressed.connect(func():
+			GameState.hire_intern(idx)
+			_refresh_intern_panel()
+		)
+		vb.add_child(hire_btn)
+
+	for ch in _intern_roster_vb.get_children():
+		ch.queue_free()
+
+	if GameState.hired_interns.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Noch keine Praktikanten eingestellt. Stelle oben jemanden ein, um Stationen zu automatisieren!"
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.add_theme_color_override("font_color", Color(0.70, 0.74, 0.80))
+		_intern_roster_vb.add_child(empty_lbl)
+		return
+
+	var stations: Array = []
+	if GameState.world_node != null and GameState.world_node.has_method("get_workable_stations"):
+		stations = GameState.world_node.get_workable_stations()
+
+	for it in GameState.hired_interns:
+		var iid := str(it.get("id", ""))
+		var rarity := str(it.get("rarity", "Azubi"))
+		var col := GameState.get_intern_rarity_color(rarity)
+
+		var row := PanelContainer.new()
+		row.theme_type_variation = &"HudLedgerPanel"
+		_intern_roster_vb.add_child(row)
+
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		row.add_child(hb)
+
+		var info_lbl := Label.new()
+		info_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_lbl.text = "%s (%s) — %.2fx Tempo | +%d%% Qual. | %d%% Schutz" % [
+			str(it.get("name", "Praktikant")),
+			rarity,
+			float(it.get("speed_mult", 1.0)),
+			int(round(float(it.get("quality_bonus", 0.0)) * 100.0)),
+			int(round(float(it.get("jam_resist", 0.0)) * 100.0)),
+		]
+		info_lbl.add_theme_font_size_override("font_size", 12)
+		info_lbl.add_theme_color_override("font_color", col.lightened(0.15))
+		hb.add_child(info_lbl)
+
+		var st_opt := OptionButton.new()
+		st_opt.custom_minimum_size = Vector2(210, 30)
+		st_opt.add_item("— Frei (Bank) —")
+		var selected_idx := 0
+		var st_refs: Array = [null]
+		var name_counts := {}
+		for s in stations:
+			var sn := str(s.station_name) if "station_name" in s else "Station"
+			name_counts[sn] = int(name_counts.get(sn, 0)) + 1
+		var seen_counts := {}
+		for s in stations:
+			var sn := str(s.station_name) if "station_name" in s else "Station"
+			seen_counts[sn] = int(seen_counts.get(sn, 0)) + 1
+			var label := sn
+			if int(name_counts.get(sn, 1)) > 1:
+				label = "%s #%d" % [sn, int(seen_counts[sn])]
+			var cur_occ := str(s.assigned_intern_id) if "assigned_intern_id" in s else ""
+			if cur_occ == iid:
+				selected_idx = st_refs.size()
+			elif cur_occ != "":
+				var occ_data := GameState.get_intern(cur_occ)
+				if not occ_data.is_empty():
+					label += " [%s]" % str(occ_data.get("name", "belegt"))
+			st_opt.add_item(label)
+			st_refs.append(s)
+		st_opt.selected = selected_idx
+		st_opt.item_selected.connect(func(opt_idx: int):
+			if opt_idx == 0:
+				GameState.unassign_intern(iid)
+			elif opt_idx > 0 and opt_idx < st_refs.size():
+				GameState.assign_intern_to_station(iid, st_refs[opt_idx])
+			_refresh_intern_panel()
+		)
+		hb.add_child(st_opt)
+
+		var refund := snappedf(float(it.get("cost", 100.0)) * 0.5, 1.0)
+		var fire_btn := Button.new()
+		fire_btn.text = "Entlassen (+%.0f €)" % refund
+		fire_btn.custom_minimum_size = Vector2(128, 30)
+		fire_btn.theme_type_variation = &"UtilityFlatButton"
+		fire_btn.pressed.connect(func():
+			GameState.fire_intern(iid)
+			_refresh_intern_panel()
+		)
+		hb.add_child(fire_btn)
