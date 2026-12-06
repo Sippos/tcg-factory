@@ -167,7 +167,7 @@ func _on_upgrade(id: String) -> void:
 
 func _sync_auto_visual() -> void:
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = false
+		auto_machine_mesh.visible = is_power_active()
 
 
 func get_output_count() -> int:
@@ -177,8 +177,8 @@ func get_output_count() -> int:
 func get_prompt() -> String:
 	if is_jammed:
 		return "[E / Klick] STÖRUNG BEHEBEN! (Stanze klemmt)"
-	if has_intern():
-		var iname := str(get_intern_data().get("name", "Praktikant"))
+	if is_automated():
+		var iname := get_automation_label()
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.CARD_STRIP and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 			return "[E / Klick] Fertige Karten nehmen (%d bereit) | %s" % [output_buffer.size(), iname]
 		if GameState.held_type == GameState.ItemType.CARD_STRIP and GameState.held_count > 0:
@@ -196,7 +196,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	if is_jammed or has_intern():
+	if is_jammed or is_automated():
 		return ""
 	var strip_avail := input_buffer.size() + (GameState.held_count if GameState.held_type == GameState.ItemType.CARD_STRIP else 0)
 	if strip_avail > 0 and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
@@ -217,7 +217,7 @@ func on_interact(player) -> void:
 		GameState.action_feedback.emit("Stanze wieder frei!", Color(0.35, 1.0, 0.55), true)
 		_update_status_label()
 		return
-	if has_intern():
+	if is_automated():
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.CARD_STRIP and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 			_pickup_output_cards()
 			return
@@ -487,11 +487,11 @@ func _advance_punch(amount: float) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if has_intern():
+	if is_automated():
 		var can_run := (not is_jammed) and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
-		set_intern_working(can_run)
+		set_intern_working(has_intern() and can_run)
 		if can_run:
-			_auto_timer += delta * GameState.get_cut_punch_speed_mult() * get_intern_speed_mult()
+			_auto_timer += delta * GameState.get_cut_punch_speed_mult() * get_automation_speed_mult()
 			if _auto_timer >= 0.9:
 				_auto_timer = 0.0
 				var item: Dictionary = input_buffer.pop_front()

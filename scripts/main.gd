@@ -16,6 +16,8 @@ const TruckDockScript = preload("res://scripts/stations/truck_dock_station.gd")
 const SplitterStationScript = preload("res://scripts/stations/splitter_station.gd")
 const MergerStationScript = preload("res://scripts/stations/merger_station.gd")
 const RunnerInternScript = preload("res://scripts/runner_intern.gd")
+const PowerGeneratorScript = preload("res://scripts/stations/power_generator_station.gd")
+const PowerCableScript = preload("res://scripts/power_cable.gd")
 
 @onready var player = $Player
 @onready var hud = $HUD
@@ -41,6 +43,8 @@ var master_press_station: Node3D = null
 var truck_dock_station: Node3D = null
 var splitter_station: Node3D = null
 var merger_station: Node3D = null
+var power_generator_station: Node3D = null
+var _power_cables_root: Node3D = null
 var _wall_gallery: Node3D = null
 var _wall_displays: Node3D = null
 var _shipping_pallets: Node3D = null
@@ -146,6 +150,16 @@ func _ready() -> void:
 	_runners_root.name = "RunnerInterns"
 	add_child(_runners_root)
 
+	power_generator_station = PowerGeneratorScript.new()
+	power_generator_station.name = "PowerGeneratorStation"
+	power_generator_station.position = Vector3(-5.8, 0.0, -3.5)
+	$Stations.add_child(power_generator_station)
+	power_generator_station.set_table_unlocked(true, false)
+
+	_power_cables_root = Node3D.new()
+	_power_cables_root.name = "PowerCables"
+	add_child(_power_cables_root)
+
 	_remote_players_root = Node3D.new()
 	_remote_players_root.name = "RemotePlayers"
 	add_child(_remote_players_root)
@@ -173,6 +187,7 @@ func _ready() -> void:
 		"buy_basket": basket_station,
 		"buy_splitter": splitter_station,
 		"buy_merger": merger_station,
+		"buy_generator": power_generator_station,
 	}
 
 	player.set_hud(hud)
@@ -410,16 +425,22 @@ func _on_floor_item_spilled(item_type: int, quality: float, card_id: int, world_
 func _on_prestige_triggered() -> void:
 	for belt in conveyors_root.get_children():
 		belt.queue_free()
+	if _power_cables_root != null:
+		for c in _power_cables_root.get_children():
+			c.queue_free()
 	for entry in _extra_stations:
 		var st: Node = entry["node"]
 		if st != null and is_instance_valid(st):
 			st.queue_free()
 	_extra_stations.clear()
-	for st in [craft_station, print_station, cut_station, punch_station, sort_station, grading_station, holo_station, booster_station, offset_press_station, hydraulic_punch_station, basket_station, splitter_station, merger_station]:
+	for st in [craft_station, print_station, cut_station, punch_station, sort_station, grading_station, holo_station, booster_station, offset_press_station, hydraulic_punch_station, basket_station, splitter_station, merger_station, power_generator_station]:
 		if st != null and st.has_method("set_assigned_intern"):
 			st.set_assigned_intern("")
+		if st != null and st.has_method("set_powered"):
+			st.set_powered(false)
 		if st != null and st.has_method("set_table_unlocked"):
-			st.set_table_unlocked(false, false)
+			st.set_table_unlocked(st == power_generator_station, false)
+	_recompute_power_usage()
 	if _floor_items_root != null:
 		for fi in _floor_items_root.get_children():
 			fi.queue_free()
@@ -485,6 +506,7 @@ func _on_upgrade_purchased(id: String) -> void:
 		"buy_basket": "Auffangkorb",
 		"buy_splitter": "Fließband-Splitter",
 		"buy_merger": "Fließband-Merger",
+		"buy_generator": "Strom-Generator",
 	}
 	if labels.has(id):
 		if hud.has_method("close_upgrade_panel"):
@@ -496,6 +518,11 @@ func _on_upgrade_purchased(id: String) -> void:
 		if hud.has_method("close_upgrade_panel"):
 			hud.close_upgrade_panel()
 		player.start_conveyor_placement(self)
+	elif id == "buy_power_line":
+		if hud.has_method("close_upgrade_panel"):
+			hud.close_upgrade_panel()
+		if player.has_method("start_power_line_placement"):
+			player.start_power_line_placement(self)
 
 
 func get_station_upgrade_id(station: Node) -> String:
@@ -520,6 +547,7 @@ func get_station_upgrade_id(station: Node) -> String:
 	if station == basket_station: return "buy_basket"
 	if station == splitter_station: return "buy_splitter"
 	if station == merger_station: return "buy_merger"
+	if station == power_generator_station: return "buy_generator"
 	return ""
 
 
@@ -542,6 +570,7 @@ func get_station_by_upgrade_id(upgrade_id: String) -> Node3D:
 		"buy_basket": return basket_station
 		"buy_splitter": return splitter_station
 		"buy_merger": return merger_station
+		"buy_generator": return power_generator_station
 	return null
 
 
@@ -646,7 +675,16 @@ func export_layout_data() -> Dictionary:
 			var di := placed.find(r.target_station)
 			if si >= 0 and di >= 0 and "intern_id" in r and str(r.intern_id) != "":
 				runners.append({"intern_id": str(r.intern_id), "src": si, "dst": di})
-	return {"stations": stations_arr, "belt_indices": belts, "runner_routes": runners}
+	var pcables: Array = []
+	if _power_cables_root != null:
+		for c in _power_cables_root.get_children():
+			if c == null or not is_instance_valid(c) or c.is_queued_for_deletion():
+				continue
+			var si := placed.find(c.source_station)
+			var di := placed.find(c.target_station)
+			if si >= 0 and di >= 0:
+				pcables.append([si, di])
+	return {"stations": stations_arr, "belt_indices": belts, "runner_routes": runners, "power_cables": pcables}
 
 
 func _restore_saved_layout() -> void:
@@ -700,6 +738,18 @@ func _restore_saved_layout() -> void:
 						var dst := placed[di]
 						if is_valid_conveyor_pair(src, dst):
 							set_runner_route(iid, src, dst)
+		var saved_pcables = GameState.pending_layout_load.get("power_cables", [])
+		if typeof(saved_pcables) == TYPE_ARRAY:
+			for pair in saved_pcables:
+				if typeof(pair) == TYPE_ARRAY and (pair as Array).size() >= 2:
+					var si := int(pair[0])
+					var di := int(pair[1])
+					if si >= 0 and si < placed.size() and di >= 0 and di < placed.size():
+						var src := placed[si]
+						var dst := placed[di]
+						if is_generator_station(src) and dst.has_method("supports_power") and dst.supports_power():
+							add_power_cable(src, dst, false)
+		_recompute_power_usage()
 		return
 
 	# Legacy v1 layout restore
@@ -737,6 +787,7 @@ func _restore_saved_layout() -> void:
 
 
 func rebuild_conveyors_for(station: Node) -> void:
+	rebuild_power_cables_for(station)
 	if conveyors_root == null:
 		return
 	for belt in conveyors_root.get_children():
@@ -755,6 +806,7 @@ func remove_conveyor(belt: Node) -> void:
 
 func remove_conveyors_for(station: Node) -> int:
 	remove_runners_for_station(station)
+	remove_power_cables_for(station)
 	if conveyors_root == null:
 		return 0
 	var removed := 0
@@ -765,6 +817,120 @@ func remove_conveyors_for(station: Node) -> int:
 			GameState.refund_conveyor(refund)
 			removed += 1
 	return removed
+
+
+func is_generator_station(station: Node) -> bool:
+	return get_station_upgrade_id(station) == "buy_generator"
+
+
+func find_nearest_generator(world_pos: Vector3) -> Node3D:
+	var best: Node3D = null
+	var best_d := 1e9
+	for st in _get_all_placed_stations():
+		if is_generator_station(st) and st.visible:
+			var d := st.global_position.distance_squared_to(world_pos)
+			if d < best_d:
+				best_d = d
+				best = st
+	return best
+
+
+func get_power_cable_for_station(station: Node) -> Node:
+	if _power_cables_root == null or station == null:
+		return null
+	for c in _power_cables_root.get_children():
+		if is_instance_valid(c) and not c.is_queued_for_deletion() and c.target_station == station:
+			return c
+	return null
+
+
+func add_power_cable(src_gen: Node3D, dst_station: Node3D, charge_cost: bool = true) -> bool:
+	if _power_cables_root == null or src_gen == null or dst_station == null:
+		return false
+	if not is_generator_station(src_gen) or not dst_station.has_method("supports_power") or not dst_station.supports_power():
+		return false
+	if get_power_cable_for_station(dst_station) != null:
+		return false
+	var kw := int(dst_station.get_power_kw()) if dst_station.has_method("get_power_kw") else 2
+	if charge_cost:
+		if GameState.get_power_used_kw() + kw > GameState.get_power_capacity_kw():
+			GameState.play_error_sfx()
+			GameState.action_feedback.emit("Nicht genug Strom (%d/%d kW)! Mehr Generatoren oder Netz-Trafo bauen." % [GameState.get_power_used_kw() + kw, GameState.get_power_capacity_kw()], Color(1.0, 0.45, 0.32), false)
+			return false
+		if GameState.money < GameState.POWER_CABLE_COST:
+			GameState.play_error_sfx()
+			GameState.toast_message.emit("Benötigt %.0f € für Stromkabel!" % GameState.POWER_CABLE_COST)
+			return false
+		GameState.money = snappedf(GameState.money - GameState.POWER_CABLE_COST, 0.1)
+	var cable := PowerCableScript.new()
+	cable.setup(src_gen, dst_station, GameState.POWER_CABLE_COST)
+	_power_cables_root.add_child(cable)
+	if dst_station.has_method("set_powered"):
+		dst_station.set_powered(true)
+	_recompute_power_usage()
+	return true
+
+
+func remove_power_cable(cable: Node, refund: bool = true) -> void:
+	if cable == null or not is_instance_valid(cable):
+		return
+	var dst: Node = cable.target_station if "target_station" in cable else null
+	var cost := float(cable.cost_paid) if "cost_paid" in cable else GameState.POWER_CABLE_COST
+	cable.queue_free()
+	if dst != null and is_instance_valid(dst) and dst.has_method("set_powered"):
+		dst.set_powered(false)
+	if refund:
+		GameState.refund_power_cable(cost)
+	_recompute_power_usage()
+
+
+func remove_power_cables_for(station: Node) -> void:
+	if _power_cables_root == null or station == null:
+		return
+	for c in _power_cables_root.get_children():
+		if is_instance_valid(c) and (c.source_station == station or c.target_station == station):
+			remove_power_cable(c, true)
+
+
+func rebuild_power_cables_for(station: Node) -> void:
+	if _power_cables_root == null or station == null:
+		return
+	for c in _power_cables_root.get_children():
+		if is_instance_valid(c) and (c.source_station == station or c.target_station == station):
+			if c.has_method("rebuild_mesh"):
+				c.rebuild_mesh()
+
+
+func toggle_power_for_station(station: Node3D) -> bool:
+	if station == null or not station.has_method("supports_power") or not station.supports_power():
+		return false
+	var existing := get_power_cable_for_station(station)
+	if existing != null:
+		remove_power_cable(existing, true)
+		GameState.play_pickup_sfx()
+		GameState.action_feedback.emit("%s vom Stromnetz getrennt (+%.0f €)." % [station.station_name, GameState.POWER_CABLE_COST], Color(0.95, 0.78, 0.45), false)
+		return true
+	var gen := find_nearest_generator(station.global_position)
+	if gen == null:
+		GameState.play_error_sfx()
+		GameState.toast_message.emit("Kein Strom-Generator vorhanden!")
+		return false
+	if add_power_cable(gen, station, true):
+		GameState.play_success_sfx()
+		var kw := int(station.get_power_kw()) if station.has_method("get_power_kw") else 2
+		GameState.action_feedback.emit("%s eingesteckt! (-%d kW, Auto-Betrieb aktiv ⚡)" % [station.station_name, kw], Color(0.25, 0.92, 1.0), true)
+		return true
+	return false
+
+
+func _recompute_power_usage() -> void:
+	var total := 0
+	if _power_cables_root != null:
+		for c in _power_cables_root.get_children():
+			if is_instance_valid(c) and not c.is_queued_for_deletion() and c.target_station != null and is_instance_valid(c.target_station):
+				var dst: Node = c.target_station
+				total += int(dst.get_power_kw()) if dst.has_method("get_power_kw") else 2
+	GameState.set_power_used_kw(total)
 
 
 func is_valid_conveyor_source(station: Node) -> bool:

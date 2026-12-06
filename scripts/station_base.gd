@@ -20,6 +20,9 @@ var _intern_right_arm: MeshInstance3D = null
 var _intern_label: Label3D = null
 var _intern_anim_time: float = 0.0
 var _intern_working: bool = false
+var is_powered: bool = false
+var _power_plug_node: Node3D = null
+var _power_led_mat: StandardMaterial3D = null
 
 
 func _ready() -> void:
@@ -151,6 +154,10 @@ func _process(delta: float) -> void:
 				_intern_left_arm.rotation.x = lerpf(_intern_left_arm.rotation.x, 0.0, minf(1.0, delta * 8.0))
 			if _intern_right_arm != null:
 				_intern_right_arm.rotation.x = lerpf(_intern_right_arm.rotation.x, 0.0, minf(1.0, delta * 8.0))
+	if _power_plug_node != null and _power_plug_node.visible and _power_led_mat != null:
+		var c := Color(1.0, 0.25, 0.22) if GameState.is_power_overloaded() else Color(0.18, 0.90, 1.0)
+		_power_led_mat.albedo_color = c
+		_power_led_mat.emission = c
 
 
 func set_guided(guided: bool) -> void:
@@ -255,6 +262,100 @@ func supports_intern() -> bool:
 	return false
 
 
+func supports_power() -> bool:
+	return supports_intern()
+
+
+func get_power_kw() -> int:
+	var n := station_name.to_lower()
+	if "offset" in n or "hydraulik" in n:
+		return 4
+	if "holo" in n or "booster" in n or "grading" in n:
+		return 3
+	return 2
+
+
+func get_power_socket_pos() -> Vector3:
+	return global_position + (global_transform.basis * Vector3(-0.56, 0.14, 0.0))
+
+
+func set_powered(powered: bool) -> void:
+	is_powered = powered
+	_refresh_power_plug_visual()
+	_refresh_intern_visual()
+	if has_method("_sync_auto_visual"):
+		call("_sync_auto_visual")
+
+
+func is_power_active() -> bool:
+	return is_powered and not GameState.is_power_overloaded()
+
+
+func is_automated() -> bool:
+	return has_intern() or is_power_active()
+
+
+func get_automation_label() -> String:
+	if has_intern() and is_power_active():
+		return "%s ⚡" % str(get_intern_data().get("name", "Praktikant"))
+	if has_intern():
+		return str(get_intern_data().get("name", "Praktikant"))
+	if is_power_active():
+		return "STROM AN ⚡"
+	if is_powered and GameState.is_power_overloaded():
+		return "ÜBERLAST!"
+	return "Manuell"
+
+
+func get_automation_speed_mult() -> float:
+	if has_intern() and is_power_active():
+		return get_intern_speed_mult() * 1.45 * GameState.get_power_synergy_mult()
+	if has_intern():
+		return get_intern_speed_mult()
+	if is_power_active():
+		return 1.0 + float(GameState.power_efficiency_level) * 0.12
+	return 1.0
+
+
+func _refresh_power_plug_visual() -> void:
+	if not is_powered:
+		if _power_plug_node != null:
+			_power_plug_node.visible = false
+		return
+	if _power_plug_node == null:
+		_power_plug_node = Node3D.new()
+		_power_plug_node.name = "PowerPlugBox"
+		_power_plug_node.position = Vector3(-0.56, 0.12, 0.0)
+		add_child(_power_plug_node)
+
+		var box := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.12, 0.16, 0.16)
+		box.mesh = bm
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.15, 0.19, 0.24)
+		bmat.metallic = 0.6
+		bmat.roughness = 0.4
+		box.set_surface_override_material(0, bmat)
+		_power_plug_node.add_child(box)
+
+		var led := MeshInstance3D.new()
+		var lm := SphereMesh.new()
+		lm.radius = 0.032
+		led.mesh = lm
+		led.position = Vector3(-0.06, 0.04, 0.0)
+		_power_led_mat = StandardMaterial3D.new()
+		_power_led_mat.emission_enabled = true
+		_power_led_mat.emission_energy_multiplier = 2.0
+		led.set_surface_override_material(0, _power_led_mat)
+		_power_plug_node.add_child(led)
+	_power_plug_node.visible = true
+	if _power_led_mat != null:
+		var c := Color(1.0, 0.25, 0.22) if GameState.is_power_overloaded() else Color(0.18, 0.90, 1.0)
+		_power_led_mat.albedo_color = c
+		_power_led_mat.emission = c
+
+
 func has_intern() -> bool:
 	return assigned_intern_id != "" and not GameState.get_intern(assigned_intern_id).is_empty()
 
@@ -308,7 +409,9 @@ func _refresh_intern_visual() -> void:
 		if mat != null:
 			mat.albedo_color = col
 	if _intern_label != null:
-		_intern_label.text = "%s\n%.2fx" % [str(data.get("name", "Praktikant")), float(data.get("speed_mult", 1.0))]
+		var spd := get_automation_speed_mult() if is_power_active() else float(data.get("speed_mult", 1.0))
+		var p_tag := " ⚡" if is_power_active() else ""
+		_intern_label.text = "%s\n%.2fx%s" % [str(data.get("name", "Praktikant")), spd, p_tag]
 		_intern_label.modulate = col.lightened(0.25)
 
 

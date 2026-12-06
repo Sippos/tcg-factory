@@ -75,7 +75,7 @@ func _on_upgrade(_id: String) -> void:
 
 func _sync_auto_visual() -> void:
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = false
+		auto_machine_mesh.visible = is_power_active()
 
 
 func get_output_count() -> int:
@@ -85,7 +85,7 @@ func get_output_count() -> int:
 func get_prompt() -> String:
 	if GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0:
 		return "[E / Klick] Karten in QC-Tisch legen (In: %d | Out: %d)" % [input_buffer.size(), output_buffer.size()]
-	if not has_intern() and input_buffer.size() > 0:
+	if not is_automated() and input_buffer.size() > 0:
 		return "[E / Klick] %d Karten prüfen & polieren" % input_buffer.size()
 	if output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 		return "[E / Klick] Geprüfte Karten nehmen (%d bereit)" % output_buffer.size()
@@ -93,7 +93,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	var can_work := (not has_intern() and input_buffer.size() > 0) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
+	var can_work := (not is_automated() and input_buffer.size() > 0) or (GameState.held_type == GameState.ItemType.FINISHED_CARD and GameState.held_count > 0)
 	if can_work and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.FINISHED_CARD, 1):
 		return "[Q] Karten nehmen (%d)" % output_buffer.size()
 	return ""
@@ -130,7 +130,7 @@ func on_interact(_player_ref) -> void:
 			_update_status_label()
 		return
 
-	if not has_intern() and input_buffer.size() > 0:
+	if not is_automated() and input_buffer.size() > 0:
 		var processed := 0
 		var fixed := 0
 		while input_buffer.size() > 0 and processed < 5:
@@ -175,10 +175,10 @@ func on_interact(_player_ref) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	var can_run := has_intern() and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
-	set_intern_working(can_run)
+	var can_run := is_automated() and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
+	set_intern_working(has_intern() and can_run)
 	if can_run:
-		_auto_timer += delta * GameState.get_machine_speed_mult() * get_intern_speed_mult()
+		_auto_timer += delta * GameState.get_machine_speed_mult() * get_automation_speed_mult()
 		if _auto_timer >= 0.85:
 			_auto_timer = 0.0
 			var item: Dictionary = input_buffer.pop_front()

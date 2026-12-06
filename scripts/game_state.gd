@@ -116,6 +116,10 @@ var print_speed_level: int = 1
 const CONVEYOR_TILE_COST: float = 25.0
 
 var conveyor_speed_level: int = 1
+var power_capacity_level: int = 0
+var power_efficiency_level: int = 0
+var power_used_kw: int = 0
+const POWER_CABLE_COST: float = 25.0
 var jam_reduction_level: int = 0
 var sheet_size_level: int = 1
 var marketing_level: int = 0
@@ -158,6 +162,7 @@ var table_counts: Dictionary = {
 	"buy_basket": 0,
 	"buy_splitter": 0,
 	"buy_merger": 0,
+	"buy_generator": 1,
 }
 const MAX_TABLE_COUNTS := {
 	"buy_craft_table": 1,
@@ -174,6 +179,7 @@ const MAX_TABLE_COUNTS := {
 	"buy_basket": 10,
 	"buy_splitter": 6,
 	"buy_merger": 6,
+	"buy_generator": 4,
 }
 
 var has_jumbo_roll: bool = true
@@ -1924,6 +1930,36 @@ func get_conveyor_speed_mult() -> float:
 	return (1.0 + float(conveyor_speed_level - 1) * 0.5) * od
 
 
+func get_power_capacity_kw() -> int:
+	var gen_count := maxi(1, get_table_count("buy_generator"))
+	return 6 + (gen_count - 1) * 8 + power_capacity_level * 4
+
+
+func get_power_used_kw() -> int:
+	return power_used_kw
+
+
+func set_power_used_kw(kw: int) -> void:
+	var clamped := maxi(0, kw)
+	if power_used_kw != clamped:
+		power_used_kw = clamped
+		state_changed.emit()
+
+
+func is_power_overloaded() -> bool:
+	return power_used_kw > get_power_capacity_kw()
+
+
+func get_power_synergy_mult() -> float:
+	return 1.0 + float(power_efficiency_level) * 0.20
+
+
+func refund_power_cable(amount: float) -> void:
+	if amount > 0.0:
+		money = snappedf(money + amount, 0.1)
+	state_changed.emit()
+
+
 func get_malfunction_chance() -> float:
 	# Base 14% misprint/jam chance on auto-machines, reduced by calibration upgrades
 	var base := maxf(0.02, 0.14 - float(jam_reduction_level) * 0.04)
@@ -2170,8 +2206,16 @@ func get_upgrade_cost(upgrade_id: String) -> float:
 			return snappedf(35.0 * pow(1.18, get_table_count(upgrade_id)), 5.0)
 		"buy_splitter", "buy_merger":
 			return snappedf(65.0 * pow(1.25, get_table_count(upgrade_id)), 5.0)
+		"buy_generator":
+			return snappedf(140.0 * pow(1.85, maxi(0, get_table_count("buy_generator") - 1)), 5.0)
+		"buy_power_line":
+			return POWER_CABLE_COST
 		"buy_conveyor":
 			return CONVEYOR_TILE_COST
+		"power_capacity":
+			return snappedf(90.0 * pow(1.85, power_capacity_level), 5.0)
+		"power_efficiency":
+			return snappedf(150.0 * pow(2.0, power_efficiency_level), 5.0)
 		"expand_hall":
 			match hall_level:
 				1: return 200.0
@@ -2239,6 +2283,8 @@ func is_upgrade_unlocked(upgrade_id: String) -> bool:
 			return has_print_table or has_cut_table or has_punch_table
 		"buy_conveyor", "conveyor_speed", "buy_splitter", "buy_merger":
 			return has_print_table or has_craft_table
+		"buy_generator", "buy_power_line", "power_capacity", "power_efficiency":
+			return has_print_table or has_cut_table or has_punch_table or has_craft_table
 		"unlock_legendary":
 			return unlock_rare
 		"unlock_mythic":
@@ -2264,6 +2310,8 @@ func get_upgrade_requirement_text(upgrade_id: String) -> String:
 			return "Benötigt ersten Tisch"
 		"conveyor_speed", "buy_splitter", "buy_merger":
 			return "Benötigt Druck- o. Basteltisch"
+		"buy_generator", "buy_power_line", "power_capacity", "power_efficiency":
+			return "Benötigt ersten Tisch"
 		"unlock_legendary":
 			return "Benötigt Rare-Karten"
 		"unlock_mythic":
@@ -2283,6 +2331,10 @@ func get_upgrade_level_info(upgrade_id: String) -> Vector2i:
 			return Vector2i(print_speed_level - 1, 3)
 		"conveyor_speed":
 			return Vector2i(conveyor_speed_level - 1, 2)
+		"power_capacity":
+			return Vector2i(power_capacity_level, 6)
+		"power_efficiency":
+			return Vector2i(power_efficiency_level, 5)
 		"jam_reduction":
 			return Vector2i(jam_reduction_level, 3)
 		"sheet_size":
@@ -2326,6 +2378,12 @@ func is_upgrade_maxed(upgrade_id: String) -> bool:
 			return hall_level >= 4
 		"buy_conveyor":
 			return conveyor_count >= get_max_conveyors()
+		"buy_power_line":
+			return false
+		"power_capacity":
+			return power_capacity_level >= 6
+		"power_efficiency":
+			return power_efficiency_level >= 5
 		"carry_tier":
 			return carry_tier >= 4
 		"card_value":
@@ -2364,7 +2422,7 @@ func is_upgrade_maxed(upgrade_id: String) -> bool:
 func buy_upgrade(upgrade_id: String) -> bool:
 	if not can_buy_upgrade(upgrade_id):
 		return false
-	if upgrade_id == "buy_conveyor":
+	if upgrade_id == "buy_conveyor" or upgrade_id == "buy_power_line":
 		upgrade_purchased.emit(upgrade_id)
 		return true
 	var cost := get_upgrade_cost(upgrade_id)
@@ -2425,6 +2483,12 @@ func buy_upgrade(upgrade_id: String) -> bool:
 			print_speed_level += 1
 		"conveyor_speed":
 			conveyor_speed_level += 1
+		"power_capacity":
+			power_capacity_level += 1
+			action_feedback.emit("STROMNETZ ERWEITERT: %d kW Gesamtkapazität!" % get_power_capacity_kw(), Color(0.35, 0.90, 1.0), true)
+		"power_efficiency":
+			power_efficiency_level += 1
+			action_feedback.emit("STARKSTROM-SYNERGIE: %.0f%% Worker+Strom Tempo!" % (get_power_synergy_mult() * 145.0), Color(0.35, 0.90, 1.0), true)
 		"jam_reduction":
 			jam_reduction_level += 1
 		"sheet_size":
@@ -2477,6 +2541,8 @@ func get_table_sell_value(upgrade_id: String) -> float:
 			return snappedf(35.0 * pow(1.18, c) * 0.75, 0.5)
 		"buy_splitter", "buy_merger":
 			return snappedf(65.0 * pow(1.25, c) * 0.75, 0.5)
+		"buy_generator":
+			return snappedf(140.0 * pow(1.85, maxi(0, c - 1)) * 0.75, 0.5)
 	return snappedf(base * pow(1.65, c) * 0.75, 0.5)
 
 
@@ -2672,6 +2738,9 @@ func perform_prestige() -> void:
 	card_value_level = 1
 	print_speed_level = 1
 	conveyor_speed_level = 1
+	power_capacity_level = 0
+	power_efficiency_level = 0
+	power_used_kw = 0
 	jam_reduction_level = 0
 	sheet_size_level = 1
 	marketing_level = 0
@@ -2684,7 +2753,7 @@ func perform_prestige() -> void:
 	has_holo_table = false
 	has_booster_table = false
 	for k in table_counts.keys():
-		table_counts[k] = 0
+		table_counts[k] = 1 if k == "buy_generator" else 0
 	hall_level = 1
 	playtime_seconds = 0.0
 	finale_triggered = false
@@ -3319,6 +3388,8 @@ func export_state_dict() -> Dictionary:
 		"card_value_level": card_value_level,
 		"print_speed_level": print_speed_level,
 		"conveyor_speed_level": conveyor_speed_level,
+		"power_capacity_level": power_capacity_level,
+		"power_efficiency_level": power_efficiency_level,
 		"jam_reduction_level": jam_reduction_level,
 		"sheet_size_level": sheet_size_level,
 		"marketing_level": marketing_level,
@@ -3417,6 +3488,8 @@ func import_state_dict(data: Dictionary, is_network_sync: bool = false) -> void:
 	card_value_level = int(data.get("card_value_level", 1))
 	print_speed_level = int(data.get("print_speed_level", 1))
 	conveyor_speed_level = int(data.get("conveyor_speed_level", 1))
+	power_capacity_level = int(data.get("power_capacity_level", 0))
+	power_efficiency_level = int(data.get("power_efficiency_level", 0))
 	jam_reduction_level = int(data.get("jam_reduction_level", 0))
 	sheet_size_level = clampi(int(data.get("sheet_size_level", 1)), 1, 4)
 	if sheet_size_level >= 2:
@@ -3574,6 +3647,9 @@ func reset_save() -> void:
 	card_value_level = 1
 	print_speed_level = 1
 	conveyor_speed_level = 1
+	power_capacity_level = 0
+	power_efficiency_level = 0
+	power_used_kw = 0
 	jam_reduction_level = 0
 	sheet_size_level = 1
 	marketing_level = 0
@@ -3586,7 +3662,7 @@ func reset_save() -> void:
 	has_holo_table = false
 	has_booster_table = false
 	for k in table_counts.keys():
-		table_counts[k] = 0
+		table_counts[k] = 1 if k == "buy_generator" else 0
 	hall_level = 1
 	playtime_seconds = 0.0
 	finale_triggered = false

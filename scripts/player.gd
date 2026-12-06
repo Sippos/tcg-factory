@@ -20,6 +20,7 @@ enum Mode {
 	UI_MENU,
 	PLACE_TABLE,
 	PLACE_CONVEYOR,
+	PLACE_POWER_LINE,
 	BUILD_EDIT,
 }
 
@@ -27,6 +28,7 @@ var mode: Mode = Mode.FPS
 var active_station: StationBase = null
 var hovered_station: Node = null
 var hovered_belt: Node = null
+var hovered_power_cable: Node = null
 var _target_cam_transform: Transform3D
 var _returning_to_head: bool = false
 var _pitch: float = 0.0
@@ -56,6 +58,8 @@ var _ghost_rot_deg: float = 0.0
 var _ghost_valid: bool = false
 var _ghost_pos: Vector3 = Vector3.ZERO
 
+var _power_main: Node = null
+var _power_source: Node3D = null
 var _conveyor_main: Node = null
 var _conveyor_source: StationBase = null
 var _conveyor_waypoints: Array[Vector3] = []
@@ -315,7 +319,7 @@ func set_hud(hud_node: Node) -> void:
 
 
 func apply_look_delta(delta_px: Vector2) -> void:
-	if mode != Mode.FPS and mode != Mode.PLACE_TABLE and mode != Mode.PLACE_CONVEYOR and mode != Mode.BUILD_EDIT:
+	if mode != Mode.FPS and mode != Mode.PLACE_TABLE and mode != Mode.PLACE_CONVEYOR and mode != Mode.PLACE_POWER_LINE and mode != Mode.BUILD_EDIT:
 		return
 	var sens: float = GameState.touch_sensitivity
 	var y_sign: float = -1.0 if GameState.invert_y else 1.0
@@ -329,19 +333,19 @@ func trigger_interact() -> void:
 		_fp_action_pulse = 1.0
 		hovered_station.interact(self)
 		NetworkManager.request_sync_soon()
-	elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR:
+	elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_POWER_LINE:
 		_fp_action_pulse = 1.0
 		confirm_placement()
 		NetworkManager.request_sync_soon()
 	elif mode == Mode.BUILD_EDIT:
 		_fp_action_pulse = 1.0
 		if build_demolish_mode:
-			if hovered_station != null or hovered_belt != null:
+			if hovered_station != null or hovered_belt != null or hovered_power_cable != null:
 				sell_hovered_object()
 				NetworkManager.request_sync_soon()
 		elif hovered_station != null:
 			move_hovered_object()
-		elif hovered_belt != null:
+		elif hovered_belt != null or hovered_power_cable != null:
 			sell_hovered_object()
 			NetworkManager.request_sync_soon()
 
@@ -444,7 +448,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mode == Mode.BUILD_EDIT:
 			toggle_build_mode()
 			return
-		elif mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_TABLE:
+		elif mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_TABLE or mode == Mode.PLACE_POWER_LINE:
 			cancel_placement()
 			return
 		elif mode == Mode.UI_MENU:
@@ -474,6 +478,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_X:
 			sell_hovered_object()
 			NetworkManager.request_sync_soon()
+		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
+			toggle_power_hovered_object()
 		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
 			toggle_demolish_mode()
 		elif mode == Mode.BUILD_EDIT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
@@ -483,7 +489,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_hud.trigger_build_hotkey(event.keycode - KEY_1)
 		elif mode == Mode.FPS and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
 			trigger_secondary_interact()
-		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and (mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR):
+		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and (mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_POWER_LINE):
 			cancel_placement()
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.device != -1:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not GameState.is_touch_controls():
@@ -494,7 +500,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_fp_action_pulse = 1.0
 				hovered_station.interact(self)
 				NetworkManager.request_sync_soon()
-			elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR:
+			elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_POWER_LINE:
 				_fp_action_pulse = 1.0
 				confirm_placement()
 			elif mode == Mode.BUILD_EDIT:
@@ -504,7 +510,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_fp_action_pulse = 1.0
 				hovered_station.interact(self)
 				NetworkManager.request_sync_soon()
-			elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR:
+			elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_POWER_LINE:
 				_fp_action_pulse = 1.0
 				confirm_placement()
 			elif mode == Mode.BUILD_EDIT:
@@ -512,7 +518,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if mode == Mode.FPS or mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR or mode == Mode.BUILD_EDIT:
+	if mode == Mode.FPS or mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_POWER_LINE or mode == Mode.BUILD_EDIT:
 		var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		input_dir += virtual_move_dir
 		if input_dir.length() > 1.0:
@@ -531,7 +537,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = 0.0
 
 		move_and_slide()
-		if mode == Mode.FPS or mode == Mode.PLACE_CONVEYOR or mode == Mode.BUILD_EDIT:
+		if mode == Mode.FPS or mode == Mode.PLACE_CONVEYOR or mode == Mode.PLACE_POWER_LINE or mode == Mode.BUILD_EDIT:
 			_update_raycast()
 			if mode == Mode.PLACE_CONVEYOR:
 				_update_conveyor_ghost()
@@ -672,6 +678,7 @@ func _animate_fp_hands(delta: float) -> void:
 func _update_raycast() -> void:
 	var hit_station: Node = null
 	var hit_belt: Node = null
+	var hit_pcable: Node = null
 	if raycast.is_colliding():
 		var col := raycast.get_collider()
 		if col is StationBase:
@@ -680,6 +687,8 @@ func _update_raycast() -> void:
 			hit_station = col
 		elif mode == Mode.BUILD_EDIT and col != null and col.has_meta("conveyor_belt"):
 			hit_belt = col.get_meta("conveyor_belt")
+		elif mode == Mode.BUILD_EDIT and col != null and col.has_meta("power_cable"):
+			hit_pcable = col.get_meta("power_cable")
 
 	if mode == Mode.BUILD_EDIT:
 		if _hud != null and _hud.has_method("is_replace_picker_open") and _hud.is_replace_picker_open():
@@ -700,15 +709,18 @@ func _update_raycast() -> void:
 			hovered_belt = hit_belt
 			if hovered_belt != null and is_instance_valid(hovered_belt) and hovered_belt.has_method("set_build_hovered"):
 				hovered_belt.set_build_hovered(true)
+		hovered_power_cable = hit_pcable
 		if _hud and _hud.has_method("set_build_edit_target"):
 			if hovered_station != null and main_node != null and main_node.has_method("get_station_upgrade_id"):
 				var uid := str(main_node.get_station_upgrade_id(hovered_station))
 				var refund := GameState.get_table_sell_value(uid)
-				_hud.set_build_edit_target(hovered_station.station_name, uid, true, refund, true)
+				_hud.set_build_edit_target(hovered_station.station_name, uid, true, refund, true, hovered_station)
 			elif hovered_belt != null and is_instance_valid(hovered_belt):
 				var b_label := str(hovered_belt.get_belt_label()) if hovered_belt.has_method("get_belt_label") else "Fließband"
 				var b_refund := float(hovered_belt.build_cost) if "build_cost" in hovered_belt else GameState.CONVEYOR_TILE_COST * 2.0
 				_hud.set_build_edit_target(b_label, "conveyor", false, b_refund, true)
+			elif hovered_power_cable != null and is_instance_valid(hovered_power_cable):
+				_hud.set_build_edit_target("Stromkabel", "power_cable", false, GameState.POWER_CABLE_COST, true)
 			else:
 				_hud.set_build_edit_target("", "", false, 0.0, false)
 		return
@@ -822,6 +834,16 @@ func sell_hovered_object() -> void:
 	var main_node := get_tree().current_scene
 	if main_node == null:
 		return
+	if hovered_power_cable != null and is_instance_valid(hovered_power_cable):
+		var c := hovered_power_cable
+		hovered_power_cable = null
+		main_node.remove_power_cable(c, true)
+		GameState.play_cash_sfx()
+		GameState.action_feedback.emit("Stromkabel getrennt (+%.0f €)" % GameState.POWER_CABLE_COST, Color(1.0, 0.85, 0.25), true)
+		if _hud and _hud.has_method("set_build_edit_target"):
+			_hud.set_build_edit_target("", "", false, 0.0, false)
+		NetworkManager.request_sync_soon()
+		return
 	if hovered_belt != null and is_instance_valid(hovered_belt):
 		var b := hovered_belt
 		_clear_build_hover()
@@ -876,6 +898,30 @@ func replace_hovered_table_with(new_uid: String) -> void:
 	if not GameState.buy_upgrade(new_uid):
 		_instant_replace_pose = {}
 	NetworkManager.request_sync_soon()
+
+
+func toggle_power_hovered_object() -> void:
+	if mode != Mode.BUILD_EDIT or hovered_station == null:
+		return
+	var main_node := get_tree().current_scene
+	if main_node != null and main_node.has_method("toggle_power_for_station"):
+		if main_node.toggle_power_for_station(hovered_station as Node3D):
+			NetworkManager.request_sync_soon()
+
+
+func start_power_line_placement(main_node: Node) -> void:
+	_return_to_build_edit = (mode == Mode.BUILD_EDIT)
+	_power_main = main_node
+	_power_source = null
+	mode = Mode.PLACE_POWER_LINE
+	if _hud and _hud.has_method("set_prompt"):
+		_hud.set_prompt("")
+	if not GameState.is_touch_controls():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if _hud and _hud.has_method("on_player_mode_changed"):
+		_hud.on_player_mode_changed(mode)
+	if _hud and _hud.has_method("set_placement_hint"):
+		_hud.set_placement_hint("STROMKABEL: Generator -> Tisch (oder direkt Tisch anklicken) | [RMT/Esc] Abbrechen", true)
 
 
 func start_conveyor_placement(main_node: Node) -> void:
@@ -993,6 +1039,53 @@ func confirm_placement() -> void:
 				_conveyor_waypoints.append(_conveyor_aim_pt)
 				GameState.play_step_complete_sfx()
 				_update_conveyor_ghost()
+	elif mode == Mode.PLACE_POWER_LINE and _power_main != null:
+		if hovered_station == null:
+			GameState.play_error_sfx()
+			GameState.toast_message.emit("Generator oder Arbeitsstation anvisieren!")
+			return
+		if _power_source == null:
+			if _power_main.is_generator_station(hovered_station):
+				_power_source = hovered_station as Node3D
+				GameState.play_pickup_sfx()
+				if _hud and _hud.has_method("set_placement_hint"):
+					_hud.set_placement_hint("STROMKABEL: Jetzt Arbeitsstation zum Einstecken anklicken! | [RMT/Esc] Abbrechen", true)
+			elif hovered_station.has_method("supports_power") and hovered_station.supports_power():
+				if _power_main.toggle_power_for_station(hovered_station as Node3D):
+					var return_build := _return_to_build_edit
+					_power_source = null
+					_power_main = null
+					_return_to_build_edit = false
+					mode = Mode.BUILD_EDIT if return_build else Mode.FPS
+					GameState.save_game()
+					NetworkManager.request_sync_soon()
+					if _hud and _hud.has_method("set_placement_hint"):
+						_hud.set_placement_hint("", false)
+					if _hud and _hud.has_method("on_player_mode_changed"):
+						_hud.on_player_mode_changed(mode)
+			else:
+				GameState.play_error_sfx()
+				GameState.toast_message.emit("Diese Station benötigt keinen Strom.")
+		else:
+			if hovered_station.has_method("supports_power") and hovered_station.supports_power():
+				if _power_main.add_power_cable(_power_source, hovered_station as Node3D, true):
+					var kw := int(hovered_station.get_power_kw()) if hovered_station.has_method("get_power_kw") else 2
+					GameState.play_success_sfx()
+					GameState.action_feedback.emit("%s eingesteckt! (-%d kW, Auto-Betrieb ⚡)" % [hovered_station.station_name, kw], Color(0.25, 0.92, 1.0), true)
+					var return_build := _return_to_build_edit
+					_power_source = null
+					_power_main = null
+					_return_to_build_edit = false
+					mode = Mode.BUILD_EDIT if return_build else Mode.FPS
+					GameState.save_game()
+					NetworkManager.request_sync_soon()
+					if _hud and _hud.has_method("set_placement_hint"):
+						_hud.set_placement_hint("", false)
+					if _hud and _hud.has_method("on_player_mode_changed"):
+						_hud.on_player_mode_changed(mode)
+			else:
+				GameState.play_error_sfx()
+				GameState.toast_message.emit("Ziel ist keine gültige Arbeitsstation!")
 
 
 func cancel_placement() -> void:
@@ -1022,6 +1115,17 @@ func cancel_placement() -> void:
 		if _hud and _hud.has_method("on_player_mode_changed"):
 			_hud.on_player_mode_changed(mode)
 		NetworkManager.request_sync_soon()
+	elif mode == Mode.PLACE_POWER_LINE:
+		var return_build := _return_to_build_edit
+		_return_to_build_edit = false
+		_power_source = null
+		_power_main = null
+		mode = Mode.BUILD_EDIT if return_build else Mode.FPS
+		GameState.toast_message.emit("Stromkabel-Verlegung abgebrochen.")
+		if _hud and _hud.has_method("set_placement_hint"):
+			_hud.set_placement_hint("", false)
+		if _hud and _hud.has_method("on_player_mode_changed"):
+			_hud.on_player_mode_changed(mode)
 	elif mode == Mode.PLACE_CONVEYOR:
 		var return_build := _return_to_build_edit
 		_return_to_build_edit = false

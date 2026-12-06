@@ -229,10 +229,10 @@ func on_exit_station() -> void:
 func _process(delta: float) -> void:
 	super._process(delta)
 	if not _is_working:
-		var can_auto := visible and has_intern() and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
-		set_intern_working(can_auto)
+		var can_auto := visible and is_automated() and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
+		set_intern_working(has_intern() and can_auto)
 		if can_auto:
-			_auto_timer += delta * GameState.get_machine_speed_mult() * get_intern_speed_mult()
+			_auto_timer += delta * GameState.get_machine_speed_mult() * get_automation_speed_mult()
 			if _auto_timer >= 1.4:
 				_auto_timer = 0.0
 				var it: Dictionary = input_buffer.pop_front()

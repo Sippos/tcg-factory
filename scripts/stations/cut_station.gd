@@ -142,7 +142,7 @@ func _on_upgrade(id: String) -> void:
 
 func _sync_auto_visual() -> void:
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = false
+		auto_machine_mesh.visible = is_power_active()
 
 
 func get_output_count() -> int:
@@ -162,8 +162,8 @@ func _has_held_cuttable() -> bool:
 func get_prompt() -> String:
 	if is_jammed:
 		return "[E / Klick] STÖRUNG BEHEBEN! (Klinge klemmt)"
-	if has_intern():
-		var iname := str(get_intern_data().get("name", "Praktikant"))
+	if is_automated():
+		var iname := get_automation_label()
 		if _has_held_cuttable():
 			return "[E / Klick] Druckbogen einlegen (In: %d | Out: %d) | %s" % [input_buffer.size(), output_buffer.size(), iname]
 		if _can_pickup_output():
@@ -179,7 +179,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	if is_jammed or has_intern():
+	if is_jammed or is_automated():
 		return ""
 	var avail := input_buffer.size() + (GameState.held_count if _has_held_cuttable() else 0)
 	if avail > 0 and _can_pickup_output():
@@ -200,7 +200,7 @@ func on_interact(player) -> void:
 		GameState.action_feedback.emit("Schneidwalze wieder frei!", Color(0.35, 1.0, 0.55), true)
 		_update_status_label()
 		return
-	if has_intern():
+	if is_automated():
 		if _has_held_cuttable():
 			var count := GameState.held_count
 			var held_t := GameState.held_type
@@ -457,11 +457,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if has_intern():
+	if is_automated():
 		var can_run := (not is_jammed) and input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
-		set_intern_working(can_run)
+		set_intern_working(has_intern() and can_run)
 		if can_run:
-			_auto_timer += delta * GameState.get_cut_punch_speed_mult() * get_intern_speed_mult()
+			_auto_timer += delta * GameState.get_cut_punch_speed_mult() * get_automation_speed_mult()
 			if _auto_timer >= 1.0:
 				_auto_timer = 0.0
 				var item: Dictionary = input_buffer.pop_front()

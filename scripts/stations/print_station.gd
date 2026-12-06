@@ -157,7 +157,7 @@ func _on_motif_updated() -> void:
 
 func _sync_auto_visual() -> void:
 	if auto_machine_mesh != null:
-		auto_machine_mesh.visible = false
+		auto_machine_mesh.visible = is_power_active()
 	if press_plate != null:
 		press_plate.visible = true
 	if roller_mesh != null:
@@ -220,8 +220,8 @@ func get_output_count() -> int:
 func get_prompt() -> String:
 	if is_jammed:
 		return "[E / Klick] STÖRUNG BEHEBEN! (Papierstau im Drucker)"
-	if has_intern():
-		var iname := str(get_intern_data().get("name", "Praktikant"))
+	if is_automated():
+		var iname := get_automation_label()
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.RAW_SHEET and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
 			return "[E / Klick] Druckbogen nehmen (%d bereit) | %s arbeitet" % [output_buffer.size(), iname]
 		if GameState.held_type == GameState.ItemType.RAW_SHEET and GameState.held_count > 0:
@@ -239,7 +239,7 @@ func get_prompt() -> String:
 
 
 func get_secondary_prompt() -> String:
-	if is_jammed or has_intern():
+	if is_jammed or is_automated():
 		return ""
 	var raw_avail := input_buffer + (GameState.held_count if GameState.held_type == GameState.ItemType.RAW_SHEET else 0)
 	if raw_avail > 0 and output_buffer.size() > 0 and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
@@ -260,7 +260,7 @@ func on_interact(player) -> void:
 		GameState.action_feedback.emit("Drucker-Störung behoben!", Color(0.35, 1.0, 0.55), true)
 		_update_status_label()
 		return
-	if has_intern():
+	if is_automated():
 		if output_buffer.size() > 0 and GameState.held_type != GameState.ItemType.RAW_SHEET and GameState.can_pickup(GameState.ItemType.UNCUT_SHEET, 1):
 			_pickup_output_sheets()
 			return
@@ -468,11 +468,11 @@ func _advance_press(amount: float) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if has_intern():
+	if is_automated():
 		var can_run := (not is_jammed) and input_buffer > 0 and output_buffer.size() < get_output_buffer_cap()
-		set_intern_working(can_run)
+		set_intern_working(has_intern() and can_run)
 		if can_run:
-			_auto_timer += delta * GameState.get_print_speed_mult() * get_intern_speed_mult()
+			_auto_timer += delta * GameState.get_print_speed_mult() * get_automation_speed_mult()
 			if _auto_timer >= 1.2:
 				_auto_timer = 0.0
 				input_buffer -= 1

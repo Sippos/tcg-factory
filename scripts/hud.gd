@@ -38,6 +38,7 @@ var _minigame_take_btn: Button
 var _minigame_take_cb: Callable = Callable()
 
 var _upgrade_panel: PanelContainer
+var _upgrade_status_lbl: Label
 var _upgrade_buttons: Dictionary = {}
 var _upgrade_tab_scroll: ScrollContainer
 var _prestige_tab_scroll: ScrollContainer
@@ -122,6 +123,8 @@ var _place_cancel_btn: Button
 var _build_edit_panel: PanelContainer
 var _build_edit_label: Label
 var _build_move_btn: Button
+var _build_power_btn: Button
+var _build_power_lbl: Label
 var _build_replace_btn: Button
 var _build_sell_btn: Button
 var _build_demolish_btn: Button
@@ -196,6 +199,7 @@ func _ready() -> void:
 	GameState.interns_changed.connect(_refresh_intern_panel)
 	if get_viewport() != null:
 		get_viewport().size_changed.connect(_layout_build_edit_panel)
+		get_viewport().size_changed.connect(_layout_upgrade_panel)
 	NetworkManager.room_updated.connect(_refresh_coop_panel)
 	NetworkManager.connection_changed.connect(func(_c): _refresh_coop_panel())
 	NetworkManager.room_error.connect(_on_coop_error)
@@ -240,6 +244,7 @@ func _get_ui_sprite(id: String) -> Texture2D:
 		"marketing": sprite_name = "master_press"
 		"expand_hall": sprite_name = "shipping_crate"
 		"buy_conveyor", "conveyor_speed", "buy_splitter", "buy_merger": sprite_name = "terminal_station"
+		"buy_generator", "buy_power_line", "power_capacity", "power_efficiency": sprite_name = "overdrive_lever"
 	if sprite_name.is_empty():
 		return null
 	var path := "res://assets/sprites/machines/%s.png" % sprite_name
@@ -1034,16 +1039,28 @@ func on_player_mode_changed(new_mode: int) -> void:
 			_hc_completing = false
 
 
+func _layout_upgrade_panel() -> void:
+	if _upgrade_panel == null:
+		return
+	var vrect := get_viewport().get_visible_rect() if get_viewport() != null else Rect2(0, 0, 1280, 720)
+	var vw := vrect.size.x if vrect.size.x > 0.0 else 1280.0
+	var vh := vrect.size.y if vrect.size.y > 0.0 else 720.0
+	var pw := clampf(vw - 40.0, 340.0, 860.0)
+	var ph := clampf(vh - 40.0, 360.0, 620.0)
+	_upgrade_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_upgrade_panel.offset_left = -pw * 0.5
+	_upgrade_panel.offset_right = pw * 0.5
+	_upgrade_panel.offset_top = -ph * 0.5
+	_upgrade_panel.offset_bottom = ph * 0.5
+
+
 func _build_upgrade_panel(root: Control) -> void:
 	_upgrade_panel = PanelContainer.new()
-	_upgrade_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_upgrade_panel.offset_left = -350
-	_upgrade_panel.offset_right = 350
-	_upgrade_panel.offset_top = -300
-	_upgrade_panel.offset_bottom = 300
 	_upgrade_panel.visible = false
+	_upgrade_panel.clip_contents = true
 	_upgrade_panel.theme_type_variation = &"SlateModalPanel"
 	root.add_child(_upgrade_panel)
+	_layout_upgrade_panel()
 
 	var outer_vbox := VBoxContainer.new()
 	outer_vbox.add_theme_constant_override("separation", 8)
@@ -1055,15 +1072,21 @@ func _build_upgrade_panel(root: Control) -> void:
 	var header := Label.new()
 	header.text = "SKILL-TREE & EDITION"
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	header.theme_type_variation = &"MonoTelemetry"
 	header.add_theme_font_size_override("font_size", 16)
 	header.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
 	header_row.add_child(header)
 
+	_upgrade_status_lbl = Label.new()
+	_upgrade_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_upgrade_status_lbl.add_theme_font_size_override("font_size", 12)
+	_upgrade_status_lbl.add_theme_color_override("font_color", Color(0.55, 0.90, 1.0))
+	header_row.add_child(_upgrade_status_lbl)
+
 	var close_btn := Button.new()
 	close_btn.text = "X"
-	close_btn.custom_minimum_size = Vector2(36, 32)
+	close_btn.custom_minimum_size = Vector2(34, 30)
 	close_btn.theme_type_variation = &"UtilityFlatButton"
 	close_btn.pressed.connect(close_upgrade_panel)
 	header_row.add_child(close_btn)
@@ -1099,29 +1122,50 @@ func _build_upgrade_panel(root: Control) -> void:
 	outer_vbox.add_child(_upgrade_tab_scroll)
 
 	_skill_canvas = Control.new()
-	_skill_canvas.custom_minimum_size = Vector2(650, 650)
+	_skill_canvas.custom_minimum_size = Vector2(780, 480)
 	_skill_canvas.draw.connect(_on_skill_canvas_draw)
 	_upgrade_tab_scroll.add_child(_skill_canvas)
 
-	# 3-branch skill tree with parent->child Fog-of-War (automation is handled by Interns)
+	# 4-branch skill tree with clean card nodes and parent->child Fog-of-War
+	var col_headers := [
+		["HANDWERK & WERT", 10.0],
+		["DRUCK & BAENDER", 204.0],
+		["STROM & NETZ", 398.0],
+		["SPEZIAL & HALLE", 592.0],
+	]
+	for ch in col_headers:
+		var clbl := Label.new()
+		clbl.text = str(ch[0])
+		clbl.position = Vector2(float(ch[1]), 4.0)
+		clbl.size = Vector2(182.0, 20.0)
+		clbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		clbl.add_theme_font_size_override("font_size", 11)
+		clbl.add_theme_color_override("font_color", Color(0.75, 0.84, 0.96))
+		_skill_canvas.add_child(clbl)
+
 	var nodes := [
 		# Col 0: Handwerk & Wert
-		["carry_tier", "Tragekapazität x2", Vector2(12, 16), ""],
-		["card_value", "Kartenwert +50%", Vector2(12, 122), "carry_tier"],
-		["unlock_rare", "Rare-Karten (1.8x)", Vector2(12, 228), "card_value"],
-		["unlock_legendary", "Legendary (3.5x)", Vector2(12, 334), "unlock_rare"],
-		["unlock_mythic", "Mythic 1-of-1 (6x)", Vector2(12, 440), "unlock_legendary"],
-		# Col 1: Druck & Veredelung
-		["print_speed", "Maschinen-Tempo", Vector2(214, 16), ""],
-		["sheet_size", "Großbogen (3x3..10x10)", Vector2(214, 122), "print_speed"],
-		["booster_foil", "Holo-Booster-Folie", Vector2(214, 228), ""],
-		["conveyor_speed", "Fließband-Tempo", Vector2(214, 334), ""],
-		["jam_reduction", "Kalibrierung", Vector2(214, 440), ""],
-		# Col 2: Spezial & Halle
-		["vacuum_collector", "Hand-Sauger [V]", Vector2(416, 16), ""],
-		["miscut_collector", "Miscut-Sammler", Vector2(416, 122), ""],
-		["marketing", "Marketing (+Hype)", Vector2(416, 228), ""],
-		["expand_hall", "Halle vergrößern", Vector2(416, 334), ""],
+		["carry_tier", "Tragekapazitaet x2", Vector2(10, 30), ""],
+		["card_value", "Kartenwert +50%", Vector2(10, 118), "carry_tier"],
+		["unlock_rare", "Rare-Karten (1.8x)", Vector2(10, 206), "card_value"],
+		["unlock_legendary", "Legendary (3.5x)", Vector2(10, 294), "unlock_rare"],
+		["unlock_mythic", "Mythic 1-of-1 (6x)", Vector2(10, 382), "unlock_legendary"],
+		# Col 1: Druck & Baender
+		["print_speed", "Maschinen-Tempo", Vector2(204, 30), ""],
+		["sheet_size", "Grossbogen (3x3..10x10)", Vector2(204, 118), "print_speed"],
+		["booster_foil", "Holo-Booster-Folie", Vector2(204, 206), ""],
+		["conveyor_speed", "Fliessband-Tempo", Vector2(204, 294), ""],
+		["jam_reduction", "Kalibrierung", Vector2(204, 382), ""],
+		# Col 2: Strom & Netz
+		["power_capacity", "Netz-Trafo (+4 kW)", Vector2(398, 30), ""],
+		["power_efficiency", "Starkstrom-Synergie", Vector2(398, 118), "power_capacity"],
+		["buy_generator", "Strom-Generator", Vector2(398, 206), ""],
+		["buy_power_line", "Stromkabel verlegen", Vector2(398, 294), ""],
+		# Col 3: Spezial & Halle
+		["vacuum_collector", "Hand-Sauger [V]", Vector2(592, 30), ""],
+		["miscut_collector", "Miscut-Sammler", Vector2(592, 118), ""],
+		["marketing", "Marketing (+Hype)", Vector2(592, 206), ""],
+		["expand_hall", "Halle vergroessern", Vector2(592, 294), ""],
 	]
 	_skill_edges.clear()
 	var pos_map := {}
@@ -1133,19 +1177,61 @@ func _build_upgrade_panel(root: Control) -> void:
 		var pos: Vector2 = n[2]
 		var parent_id: String = n[3]
 		if not parent_id.is_empty() and pos_map.has(parent_id):
-			_skill_edges.append([id, parent_id, pos_map[parent_id] + Vector2(74, 36), pos + Vector2(74, 36)])
+			_skill_edges.append([id, parent_id, pos_map[parent_id] + Vector2(91, 35), pos + Vector2(91, 35)])
 		var btn := Button.new()
 		btn.position = pos
-		btn.size = Vector2(152, 74)
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 11)
-		btn.icon = _get_ui_sprite(id)
-		btn.expand_icon = true
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.size = Vector2(182, 70)
+		btn.text = ""
 		btn.theme_type_variation = &"SecondaryOutlineButton"
 		btn.pressed.connect(_on_upgrade_pressed.bind(id))
 		_skill_canvas.add_child(btn)
-		_upgrade_buttons[id] = {"btn": btn, "label": label_text, "parent": parent_id}
+
+		var cm := MarginContainer.new()
+		cm.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cm.add_theme_constant_override("margin_left", 8)
+		cm.add_theme_constant_override("margin_right", 8)
+		cm.add_theme_constant_override("margin_top", 6)
+		cm.add_theme_constant_override("margin_bottom", 6)
+		btn.add_child(cm)
+
+		var chbox := HBoxContainer.new()
+		chbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chbox.add_theme_constant_override("separation", 8)
+		cm.add_child(chbox)
+
+		var icon_rect := TextureRect.new()
+		icon_rect.custom_minimum_size = Vector2(34, 34)
+		icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chbox.add_child(icon_rect)
+
+		var tvbox := VBoxContainer.new()
+		tvbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tvbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tvbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tvbox.add_theme_constant_override("separation", 2)
+		chbox.add_child(tvbox)
+
+		var tlbl := Label.new()
+		tlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tlbl.clip_text = true
+		tlbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		tlbl.add_theme_font_size_override("font_size", 11)
+		tlbl.add_theme_color_override("font_color", Color(0.96, 0.97, 0.99))
+		tvbox.add_child(tlbl)
+
+		var slbl := Label.new()
+		slbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slbl.clip_text = true
+		slbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		slbl.add_theme_font_size_override("font_size", 11)
+		slbl.add_theme_color_override("font_color", Color(0.95, 0.88, 0.55))
+		tvbox.add_child(slbl)
+
+		_upgrade_buttons[id] = {"btn": btn, "label": label_text, "parent": parent_id, "icon": icon_rect, "title_lbl": tlbl, "sub_lbl": slbl}
 
 	_prestige_tab_scroll = ScrollContainer.new()
 	_prestige_tab_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1922,11 +2008,17 @@ func _build_build_edit_panel(root: Control) -> void:
 	vbox.add_child(top_row)
 
 	_build_edit_label = Label.new()
-	_build_edit_label.text = "BAU-MODUS | [1-9] Bauen | [Q] Abriss | [TAB] Maus"
+	_build_edit_label.text = "BAU-MODUS | [1-9] Bauen | [F] Strom | [Q] Abriss | [TAB] Maus"
 	_build_edit_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_edit_label.clip_text = true
 	_build_edit_label.add_theme_font_size_override("font_size", 13)
 	top_row.add_child(_build_edit_label)
+
+	_build_power_lbl = Label.new()
+	_build_power_lbl.text = "⚡ 0/6 kW"
+	_build_power_lbl.add_theme_font_size_override("font_size", 12)
+	_build_power_lbl.add_theme_color_override("font_color", Color(0.35, 0.90, 1.0))
+	top_row.add_child(_build_power_lbl)
 
 	_build_demolish_btn = Button.new()
 	_build_demolish_btn.text = "Abriss [Q]"
@@ -1965,7 +2057,7 @@ func _build_build_edit_panel(root: Control) -> void:
 	vbox.add_child(tab_row)
 
 	_build_dock_tabs.clear()
-	var tab_names := ["Stationen", "Baender & Halle", "Upgrades"]
+	var tab_names := ["Stationen", "Baender", "Strom & Halle", "Upgrades"]
 	for i in range(tab_names.size()):
 		var tbtn := Button.new()
 		tbtn.text = tab_names[i]
@@ -1974,6 +2066,16 @@ func _build_build_edit_panel(root: Control) -> void:
 		tbtn.pressed.connect(_select_build_dock_tab.bind(i))
 		tab_row.add_child(tbtn)
 		_build_dock_tabs.append(tbtn)
+
+	_build_power_btn = Button.new()
+	_build_power_btn.text = "Strom [F]"
+	_build_power_btn.custom_minimum_size = Vector2(0, 28)
+	_build_power_btn.theme_type_variation = &"SecondaryOutlineButton"
+	_build_power_btn.pressed.connect(func():
+		if _player != null and _player.has_method("toggle_power_hovered_object"):
+			_player.toggle_power_hovered_object()
+	)
+	tab_row.add_child(_build_power_btn)
 
 	_build_move_btn = Button.new()
 	_build_move_btn.text = "Bewegen [E]"
@@ -2031,7 +2133,7 @@ func _build_build_edit_panel(root: Control) -> void:
 
 
 func _select_build_dock_tab(tab_idx: int) -> void:
-	_build_dock_tab = clampi(tab_idx, 0, 2)
+	_build_dock_tab = clampi(tab_idx, 0, 3)
 	for i in range(_build_dock_tabs.size()):
 		_build_dock_tabs[i].theme_type_variation = &"PrimaryStampButton" if i == _build_dock_tab else &"SecondaryOutlineButton"
 	_refresh_build_dock()
@@ -2059,6 +2161,13 @@ func _get_build_dock_items(tab_idx: int) -> Array:
 				["buy_splitter", "Splitter"],
 				["buy_merger", "Merger"],
 				["conveyor_speed", "Band-Tempo"],
+			]
+		2:
+			return [
+				["buy_generator", "Strom-Generator"],
+				["buy_power_line", "Stromkabel"],
+				["power_capacity", "Netz-Trafo (+4kW)"],
+				["power_efficiency", "Starkstrom-Boost"],
 				["expand_hall", "Halle +"],
 			]
 		_:
@@ -2288,7 +2397,7 @@ func _build_replace_panel(root: Control) -> void:
 	scroll.add_child(_replace_list)
 
 
-func set_build_edit_target(target_name: String, uid: String, is_table: bool, refund: float, has_target: bool) -> void:
+func set_build_edit_target(target_name: String, uid: String, is_table: bool, refund: float, has_target: bool, target_node: Node = null) -> void:
 	_build_edit_uid = uid
 	_build_target_has = has_target
 	_build_target_name = target_name
@@ -2300,11 +2409,23 @@ func set_build_edit_target(target_name: String, uid: String, is_table: bool, ref
 		_build_replace_btn.disabled = true
 		_build_sell_btn.disabled = true
 		_build_sell_btn.text = "Verkaufen [X]"
+		if _build_power_btn != null:
+			_build_power_btn.disabled = true
+			_build_power_btn.text = "Strom [F]"
 		return
 	_build_move_btn.disabled = not is_table
-	_build_replace_btn.disabled = not is_table
+	_build_replace_btn.disabled = not is_table or uid == "buy_generator"
 	_build_sell_btn.disabled = false
 	_build_sell_btn.text = "Verkaufen (+%.0f €) [X]" % refund
+	if _build_power_btn != null:
+		var can_pwr: bool = is_table and target_node != null and target_node.has_method("supports_power") and bool(target_node.supports_power())
+		_build_power_btn.disabled = not can_pwr
+		if can_pwr:
+			var is_p := bool(target_node.get("is_powered"))
+			var kw := int(target_node.get_power_kw()) if target_node.has_method("get_power_kw") else 2
+			_build_power_btn.text = ("Ausstecken [F]" if is_p else "Einstecken (-%dkW) [F]" % kw)
+		else:
+			_build_power_btn.text = "Strom [F]"
 
 
 func is_replace_picker_open() -> bool:
@@ -3500,6 +3621,15 @@ func _refresh_stats() -> void:
 	if _intern_panel != null and _intern_panel.visible:
 		_refresh_intern_panel()
 
+	if _build_power_lbl != null:
+		var p_used := GameState.get_power_used_kw()
+		var p_cap := GameState.get_power_capacity_kw()
+		_build_power_lbl.text = "⚡ %d/%d kW" % [p_used, p_cap]
+		_build_power_lbl.add_theme_color_override("font_color", Color(1.0, 0.35, 0.32) if GameState.is_power_overloaded() else Color(0.35, 0.90, 1.0))
+
+	if _upgrade_status_lbl != null:
+		_upgrade_status_lbl.text = "%.1f €  |  ⚡ %d/%d kW  |  Team: %d" % [GameState.money, GameState.get_power_used_kw(), GameState.get_power_capacity_kw(), GameState.hired_interns.size()]
+
 	if _skill_canvas != null:
 		_skill_canvas.queue_redraw()
 	for id in _upgrade_buttons.keys():
@@ -3507,33 +3637,59 @@ func _refresh_stats() -> void:
 		var btn: Button = info["btn"]
 		var base_label: String = info["label"]
 		var parent_id: String = str(info.get("parent", ""))
+		var icon_rect: TextureRect = info.get("icon", null)
+		var tlbl: Label = info.get("title_lbl", null)
+		var slbl: Label = info.get("sub_lbl", null)
 		var lvl_info: Vector2i = GameState.get_upgrade_level_info(id)
 		var lvl_tag := ""
-		if lvl_info.y > 1:
+		if GameState.MAX_TABLE_COUNTS.has(id) and int(GameState.MAX_TABLE_COUNTS[id]) > 1:
+			lvl_tag = " (%d/%d)" % [GameState.get_table_count(id), int(GameState.MAX_TABLE_COUNTS[id])]
+		elif lvl_info.y > 1:
 			lvl_tag = " (%d/%d)" % [lvl_info.x, lvl_info.y]
 		var fogged := (not parent_id.is_empty()) and (not GameState.has_upgrade_purchased(parent_id))
 		if fogged:
 			var parent_label := str(_upgrade_buttons.get(parent_id, {}).get("label", "Vorgänger"))
-			btn.text = "???\n(Erst: %s)" % parent_label
-			btn.icon = null
+			if tlbl != null:
+				tlbl.text = "???"
+			if slbl != null:
+				slbl.text = "Erst: %s" % parent_label
+				slbl.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
+			if icon_rect != null:
+				icon_rect.texture = null
 			btn.disabled = true
-			btn.modulate = Color(0.55, 0.58, 0.65)
+			btn.modulate = Color(0.60, 0.63, 0.70)
 		elif not GameState.is_upgrade_unlocked(id):
-			btn.text = "%s%s\n[%s]" % [base_label, lvl_tag, GameState.get_upgrade_requirement_text(id)]
-			btn.icon = _get_ui_sprite(id)
+			if tlbl != null:
+				tlbl.text = "%s%s" % [base_label, lvl_tag]
+			if slbl != null:
+				slbl.text = GameState.get_upgrade_requirement_text(id)
+				slbl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+			if icon_rect != null:
+				icon_rect.texture = _get_ui_sprite(id)
 			btn.disabled = true
-			btn.modulate = Color(0.75, 0.78, 0.85)
+			btn.modulate = Color(0.76, 0.79, 0.86)
 		elif GameState.is_upgrade_maxed(id):
-			btn.text = "%s\n[MAX]" % base_label
-			btn.icon = _get_ui_sprite(id)
+			if tlbl != null:
+				tlbl.text = "%s%s" % [base_label, lvl_tag]
+			if slbl != null:
+				slbl.text = "MAX"
+				slbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.62))
+			if icon_rect != null:
+				icon_rect.texture = _get_ui_sprite(id)
 			btn.disabled = true
-			btn.modulate = Color(0.45, 1.0, 0.62)
+			btn.modulate = Color(0.68, 1.0, 0.80)
 		else:
 			var cost := GameState.get_upgrade_cost(id)
-			btn.text = "%s%s\n%.0f €" % [base_label, lvl_tag, cost]
-			btn.icon = _get_ui_sprite(id)
-			btn.disabled = not GameState.can_buy_upgrade(id)
-			btn.modulate = Color(1.0, 0.94, 0.65) if not btn.disabled else Color.WHITE
+			var can_buy := GameState.can_buy_upgrade(id)
+			if tlbl != null:
+				tlbl.text = "%s%s" % [base_label, lvl_tag]
+			if slbl != null:
+				slbl.text = "%.0f €" % cost
+				slbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.45) if can_buy else Color(0.78, 0.80, 0.86))
+			if icon_rect != null:
+				icon_rect.texture = _get_ui_sprite(id)
+			btn.disabled = not can_buy
+			btn.modulate = Color(1.0, 0.96, 0.76) if can_buy else Color(0.84, 0.86, 0.90)
 
 	for id in _terminal_buttons.keys():
 		var info: Dictionary = _terminal_buttons[id]

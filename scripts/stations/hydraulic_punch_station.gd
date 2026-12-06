@@ -136,7 +136,7 @@ func _process(delta: float) -> void:
 	var can_run := input_buffer.size() > 0 and output_buffer.size() < get_output_buffer_cap()
 	set_intern_working(has_intern() and can_run)
 	if can_run:
-		_auto_timer += delta * GameState.get_machine_speed_mult() * 2.2 * get_intern_speed_mult()
+		_auto_timer += delta * GameState.get_machine_speed_mult() * 2.2 * get_automation_speed_mult()
 		if _auto_timer >= 0.95:
 			_auto_timer = 0.0
 			if _ram_part != null:
