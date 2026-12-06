@@ -43,6 +43,7 @@ signal state_changed
 signal money_earned(amount: float, world_pos: Vector3)
 signal motif_updated
 signal catalog_updated
+signal settings_changed
 signal upgrade_purchased(upgrade_id: String)
 signal table_sold(upgrade_id: String)
 signal prestige_triggered
@@ -214,9 +215,19 @@ const SAVE_PATH := "user://tcg_factory_save.json"
 var world_node: Node = null
 var pending_layout_load: Dictionary = {}
 const SETTINGS_PATH := "user://settings.cfg"
+const DEFAULT_MOUSE_SENSITIVITY := 0.0022
+const DEFAULT_TOUCH_SENSITIVITY := 0.0045
 var master_volume: float = 0.85
 var sfx_volume: float = 0.90
-var mouse_sensitivity: float = 0.0022
+var mouse_sensitivity: float = DEFAULT_MOUSE_SENSITIVITY
+var touch_sensitivity: float = DEFAULT_TOUCH_SENSITIVITY
+var invert_y: bool = false
+var control_mode: String = "auto" # "auto", "mouse_kb", "touch"
+var resolution_preset: String = "auto" # "auto", "windowed", "1280x720", "1600x900", "1920x1080", "2560x1440", "borderless", "fullscreen"
+var render_scale_mode: String = "auto" # "auto", "0.65", "0.75", "1.0", "1.25"
+var ui_scale_mode: String = "auto" # "auto", "0.85", "1.0", "1.15", "1.3"
+var msaa_mode: String = "auto" # "auto", "off", "2x", "4x"
+var _hw_profile_cache: Dictionary = {}
 var trend_card_id: int = 1
 var _trend_timer: float = 90.0
 var _autosave_timer: float = 15.0
@@ -2515,8 +2526,257 @@ func set_sfx_volume(v: float) -> void:
 
 
 func set_mouse_sensitivity(v: float) -> void:
-	mouse_sensitivity = clampf(v, 0.0005, 0.01)
+	mouse_sensitivity = clampf(v, 0.0004, 0.006)
 	save_settings()
+	settings_changed.emit()
+
+
+func set_touch_sensitivity(v: float) -> void:
+	touch_sensitivity = clampf(v, 0.0015, 0.012)
+	save_settings()
+	settings_changed.emit()
+
+
+func set_invert_y(v: bool) -> void:
+	invert_y = v
+	save_settings()
+	settings_changed.emit()
+
+
+func set_control_mode(mode_id: String) -> void:
+	if mode_id in ["auto", "mouse_kb", "touch"]:
+		control_mode = mode_id
+		save_settings()
+		settings_changed.emit()
+
+
+func set_resolution_preset(preset: String) -> void:
+	resolution_preset = preset
+	apply_display_settings()
+	save_settings()
+	settings_changed.emit()
+
+
+func set_render_scale_mode(mode_id: String) -> void:
+	render_scale_mode = mode_id
+	apply_display_settings()
+	save_settings()
+	settings_changed.emit()
+
+
+func set_ui_scale_mode(mode_id: String) -> void:
+	ui_scale_mode = mode_id
+	apply_display_settings()
+	save_settings()
+	settings_changed.emit()
+
+
+func set_msaa_mode(mode_id: String) -> void:
+	msaa_mode = mode_id
+	apply_display_settings()
+	save_settings()
+	settings_changed.emit()
+
+
+func reset_hardware_auto() -> void:
+	_hw_profile_cache.clear()
+	control_mode = "auto"
+	resolution_preset = "auto"
+	render_scale_mode = "auto"
+	ui_scale_mode = "auto"
+	msaa_mode = "auto"
+	apply_display_settings()
+	save_settings()
+	settings_changed.emit()
+
+
+func detect_hardware_profile(force_refresh: bool = false) -> Dictionary:
+	if not force_refresh and not _hw_profile_cache.is_empty():
+		return _hw_profile_cache
+
+	var os_name := OS.get_name()
+	var is_web := OS.has_feature("web")
+	var is_headless := DisplayServer.get_name() == "headless"
+	var cpu_cores := maxi(1, OS.get_processor_count())
+	var has_touch := DisplayServer.is_touchscreen_available()
+	var screen_size := Vector2i(1280, 720)
+	if not is_headless:
+		screen_size = DisplayServer.screen_get_size()
+	var vp_size := Vector2i(1280, 720)
+	if get_viewport() != null:
+		var vr := get_viewport().get_visible_rect().size
+		if vr.x > 0.0 and vr.y > 0.0:
+			vp_size = Vector2i(int(vr.x), int(vr.y))
+	var dpr := 1.0
+	if not is_headless:
+		dpr = maxf(1.0, DisplayServer.screen_get_scale())
+
+	var is_mobile_hw := os_name in ["Android", "iOS"] or OS.has_feature("mobile")
+	if is_web and Engine.has_singleton("JavaScriptBridge"):
+		var raw_info = JavaScriptBridge.eval("""(function(){
+			try {
+				var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+				var hover = window.matchMedia && window.matchMedia('(hover: hover)').matches;
+				var uaMob = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+				var cores = navigator.hardwareConcurrency || 0;
+				var dpr = window.devicePixelRatio || 1;
+				var sw = (window.screen && window.screen.width) ? window.screen.width : window.innerWidth;
+				var sh = (window.screen && window.screen.height) ? window.screen.height : window.innerHeight;
+				var iw = window.innerWidth || sw;
+				var ih = window.innerHeight || sh;
+				var touchPts = navigator.maxTouchPoints || 0;
+				return JSON.stringify({
+					coarse: !!coarse,
+					hover: !!hover,
+					uaMob: !!uaMob,
+					cores: cores,
+					dpr: dpr,
+					sw: sw,
+					sh: sh,
+					iw: iw,
+					ih: ih,
+					touchPts: touchPts
+				});
+			} catch(e) { return ''; }
+		})()""")
+		if typeof(raw_info) == TYPE_STRING and not raw_info.is_empty():
+			var parsed = JSON.parse_string(raw_info)
+			if typeof(parsed) == TYPE_DICTIONARY:
+				if int(parsed.get("cores", 0)) > 0:
+					cpu_cores = int(parsed["cores"])
+				dpr = maxf(1.0, float(parsed.get("dpr", dpr)))
+				var sw := int(parsed.get("sw", screen_size.x))
+				var sh := int(parsed.get("sh", screen_size.y))
+				if sw > 0 and sh > 0:
+					screen_size = Vector2i(sw, sh)
+				var iw := int(parsed.get("iw", vp_size.x))
+				var ih := int(parsed.get("ih", vp_size.y))
+				if iw > 0 and ih > 0:
+					vp_size = Vector2i(iw, ih)
+				var coarse: bool = bool(parsed.get("coarse", false))
+				var hover: bool = bool(parsed.get("hover", true))
+				var ua_mob: bool = bool(parsed.get("uaMob", false))
+				var touch_pts: int = int(parsed.get("touchPts", 0))
+				has_touch = has_touch or coarse or touch_pts > 0
+				is_mobile_hw = ua_mob or (coarse and not hover)
+
+	var recommended_control := "touch" if is_mobile_hw else "mouse_kb"
+	var tier := "medium"
+	if is_mobile_hw or cpu_cores <= 4:
+		tier = "low"
+	elif cpu_cores >= 8 and screen_size.x >= 1920:
+		tier = "high"
+
+	var rec_render_scale := 0.75 if tier == "low" else 1.0
+	var rec_msaa := Viewport.MSAA_DISABLED if tier == "low" else (Viewport.MSAA_4X if tier == "high" else Viewport.MSAA_2X)
+	var rec_ui_scale := 1.15 if (vp_size.x > 0 and vp_size.x < 900) else 1.0
+
+	var rec_win_size := Vector2i(1280, 720)
+	if screen_size.x >= 1920 and screen_size.y >= 1080:
+		rec_win_size = Vector2i(1600, 900)
+
+	var plat_label := ("Web Mobil" if is_mobile_hw else "Web Desktop") if is_web else ("Mobil" if is_mobile_hw else "Desktop")
+	var ctrl_label := "Touch" if recommended_control == "touch" else "Maus+Tastatur"
+	var summary := "%s // %d Kerne // %dx%d // DPR %.1f // %s" % [
+		plat_label, cpu_cores, vp_size.x, vp_size.y, dpr, ctrl_label
+	]
+
+	_hw_profile_cache = {
+		"platform": os_name,
+		"is_web": is_web,
+		"is_mobile_hardware": is_mobile_hw,
+		"has_touch": has_touch,
+		"cpu_cores": cpu_cores,
+		"screen_size": screen_size,
+		"viewport_size": vp_size,
+		"dpr": dpr,
+		"tier": tier,
+		"recommended_control_mode": recommended_control,
+		"recommended_render_scale": rec_render_scale,
+		"recommended_msaa": rec_msaa,
+		"recommended_ui_scale": rec_ui_scale,
+		"recommended_window_size": rec_win_size,
+		"summary_text": summary,
+	}
+	return _hw_profile_cache
+
+
+func is_touch_controls() -> bool:
+	if control_mode == "touch":
+		return true
+	if control_mode == "mouse_kb":
+		return false
+	var hw := detect_hardware_profile()
+	return str(hw.get("recommended_control_mode", "mouse_kb")) == "touch"
+
+
+func get_effective_render_scale() -> float:
+	if render_scale_mode == "auto":
+		return float(detect_hardware_profile().get("recommended_render_scale", 1.0))
+	return clampf(float(render_scale_mode), 0.5, 1.5)
+
+
+func get_effective_ui_scale() -> float:
+	if ui_scale_mode == "auto":
+		return float(detect_hardware_profile().get("recommended_ui_scale", 1.0))
+	return clampf(float(ui_scale_mode), 0.75, 1.5)
+
+
+func get_effective_msaa() -> int:
+	match msaa_mode:
+		"off": return Viewport.MSAA_DISABLED
+		"2x": return Viewport.MSAA_2X
+		"4x": return Viewport.MSAA_4X
+		_: return int(detect_hardware_profile().get("recommended_msaa", Viewport.MSAA_2X))
+
+
+func apply_display_settings() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var hw := detect_hardware_profile(true)
+	var vp := get_viewport()
+	if vp != null:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = get_effective_render_scale()
+		vp.msaa_3d = get_effective_msaa()
+
+	var win := get_window()
+	if win != null:
+		win.content_scale_factor = get_effective_ui_scale()
+
+	var is_web: bool = bool(hw.get("is_web", false))
+	var is_mobile_native := OS.get_name() in ["Android", "iOS"]
+	if is_web:
+		if resolution_preset == "fullscreen":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		elif resolution_preset == "windowed":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	elif not is_mobile_native:
+		match resolution_preset:
+			"fullscreen":
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			"borderless":
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+				DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+				var s_size: Vector2i = hw.get("screen_size", Vector2i(1280, 720))
+				DisplayServer.window_set_size(s_size)
+				DisplayServer.window_set_position(Vector2i.ZERO)
+			"1280x720", "1600x900", "1920x1080", "2560x1440":
+				var parts := resolution_preset.split("x")
+				var target_sz := Vector2i(int(parts[0]), int(parts[1]))
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+				DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+				DisplayServer.window_set_size(target_sz)
+				var scr: Vector2i = hw.get("screen_size", Vector2i(1280, 720))
+				DisplayServer.window_set_position(Vector2i(maxi(0, (scr.x - target_sz.x) / 2), maxi(0, (scr.y - target_sz.y) / 2)))
+			_:
+				# "auto": pick comfortable desktop window without exceeding screen
+				var rec_sz: Vector2i = hw.get("recommended_window_size", Vector2i(1280, 720))
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+				DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+				DisplayServer.window_set_size(rec_sz)
+				var scr2: Vector2i = hw.get("screen_size", Vector2i(1280, 720))
+				DisplayServer.window_set_position(Vector2i(maxi(0, (scr2.x - rec_sz.x) / 2), maxi(0, (scr2.y - rec_sz.y) / 2)))
 
 
 func save_settings() -> void:
@@ -2524,6 +2784,13 @@ func save_settings() -> void:
 	cfg.set_value("audio", "master_volume", master_volume)
 	cfg.set_value("audio", "sfx_volume", sfx_volume)
 	cfg.set_value("controls", "mouse_sensitivity", mouse_sensitivity)
+	cfg.set_value("controls", "touch_sensitivity", touch_sensitivity)
+	cfg.set_value("controls", "invert_y", invert_y)
+	cfg.set_value("controls", "control_mode", control_mode)
+	cfg.set_value("display", "resolution_preset", resolution_preset)
+	cfg.set_value("display", "render_scale_mode", render_scale_mode)
+	cfg.set_value("display", "ui_scale_mode", ui_scale_mode)
+	cfg.set_value("display", "msaa_mode", msaa_mode)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -2532,8 +2799,20 @@ func load_settings() -> void:
 	if cfg.load(SETTINGS_PATH) == OK:
 		master_volume = clampf(float(cfg.get_value("audio", "master_volume", 0.85)), 0.0, 1.0)
 		sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.90)), 0.0, 1.0)
-		mouse_sensitivity = clampf(float(cfg.get_value("controls", "mouse_sensitivity", 0.0022)), 0.0005, 0.01)
+		var loaded_ms := float(cfg.get_value("controls", "mouse_sensitivity", DEFAULT_MOUSE_SENSITIVITY))
+		# Migrate buggy 0.2..2.5 values saved by earlier main_menu slider
+		if loaded_ms > 0.05:
+			loaded_ms = DEFAULT_MOUSE_SENSITIVITY
+		mouse_sensitivity = clampf(loaded_ms, 0.0004, 0.006)
+		touch_sensitivity = clampf(float(cfg.get_value("controls", "touch_sensitivity", DEFAULT_TOUCH_SENSITIVITY)), 0.0015, 0.012)
+		invert_y = bool(cfg.get_value("controls", "invert_y", false))
+		control_mode = str(cfg.get_value("controls", "control_mode", "auto"))
+		resolution_preset = str(cfg.get_value("display", "resolution_preset", "auto"))
+		render_scale_mode = str(cfg.get_value("display", "render_scale_mode", "auto"))
+		ui_scale_mode = str(cfg.get_value("display", "ui_scale_mode", "auto"))
+		msaa_mode = str(cfg.get_value("display", "msaa_mode", "auto"))
 	_apply_audio_settings()
+	call_deferred("apply_display_settings")
 
 
 func play_tone(freq: float, duration: float = 0.08, volume_db: float = -14.0, slide_to: float = -1.0, harmonic: float = 0.25) -> void:

@@ -31,6 +31,12 @@ var _new_game_btn: Button
 var _coop_btn: Button
 var _progress_btn: Button
 var _settings_btn: Button
+var _fullscreen_btn: Button
+var _hw_badge_lbl: Label
+var _columns_box: BoxContainer
+var _main_scroll: ScrollContainer
+var _ticket_panel: PanelContainer
+var _right_vb: VBoxContainer
 
 # Co-op controls
 var _coop_status_lbl: Label
@@ -50,12 +56,21 @@ func _ready() -> void:
 	_build_ui()
 	_populate_ticket()
 	_wire_signals()
+	_refresh_hw_badge()
+	_update_responsive_layout()
 
+	GameState.apply_display_settings()
+	GameState.settings_changed.connect(_on_settings_changed)
+	get_viewport().size_changed.connect(_update_responsive_layout)
 	NetworkManager.connection_changed.connect(_on_coop_connection_changed)
 	NetworkManager.room_error.connect(_on_coop_error)
 
 
 func _exit_tree() -> void:
+	if GameState.settings_changed.is_connected(_on_settings_changed):
+		GameState.settings_changed.disconnect(_on_settings_changed)
+	if get_viewport() != null and get_viewport().size_changed.is_connected(_update_responsive_layout):
+		get_viewport().size_changed.disconnect(_update_responsive_layout)
 	if NetworkManager.connection_changed.is_connected(_on_coop_connection_changed):
 		NetworkManager.connection_changed.disconnect(_on_coop_connection_changed)
 	if NetworkManager.room_error.is_connected(_on_coop_error):
@@ -73,23 +88,38 @@ func _build_ui() -> void:
 	bg.material = mat
 	add_child(bg)
 
+	_main_scroll = ScrollContainer.new()
+	_main_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_main_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(_main_scroll)
+
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_main_scroll.add_child(center)
 
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 36)
-	columns.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(columns)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	center.add_child(margin)
 
-	_build_left_ticket(columns)
-	_build_right_column(columns)
+	_columns_box = BoxContainer.new()
+	_columns_box.vertical = false
+	_columns_box.add_theme_constant_override("separation", 36)
+	_columns_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	margin.add_child(_columns_box)
+
+	_build_left_ticket(_columns_box)
+	_build_right_column(_columns_box)
 
 
-func _build_left_ticket(parent: HBoxContainer) -> void:
+func _build_left_ticket(parent: BoxContainer) -> void:
 	var ticket := PanelContainer.new()
 	ticket.theme_type_variation = &"CardstockTicket"
-	ticket.custom_minimum_size = Vector2(410, 440)
+	ticket.custom_minimum_size = Vector2(400, 440)
+	_ticket_panel = ticket
 	parent.add_child(ticket)
 
 	var ticket_vb := VBoxContainer.new()
@@ -244,11 +274,12 @@ func _build_left_ticket(parent: HBoxContainer) -> void:
 	cmyk_hb.add_child(lot_lbl)
 
 
-func _build_right_column(parent: HBoxContainer) -> void:
+func _build_right_column(parent: BoxContainer) -> void:
 	var right_vb := VBoxContainer.new()
-	right_vb.custom_minimum_size = Vector2(430, 440)
-	right_vb.add_theme_constant_override("separation", 18)
+	right_vb.custom_minimum_size = Vector2(460, 440)
+	right_vb.add_theme_constant_override("separation", 16)
 	right_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	_right_vb = right_vb
 	parent.add_child(right_vb)
 
 	# Title block
@@ -266,6 +297,12 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	sub.theme_type_variation = &"MonoTelemetry"
 	sub.add_theme_color_override("font_color", TCGFactoryTheme.COL_SLATE_BORDER)
 	title_vb.add_child(sub)
+
+	_hw_badge_lbl = Label.new()
+	_hw_badge_lbl.text = "HARDWARE: AUTO"
+	_hw_badge_lbl.theme_type_variation = &"MonoTelemetry"
+	_hw_badge_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_CMYK_C)
+	title_vb.add_child(_hw_badge_lbl)
 
 	# Primary actions stack
 	_main_actions_vb = VBoxContainer.new()
@@ -318,6 +355,13 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	_attach_press_tween(_settings_btn)
 	util_row.add_child(_settings_btn)
 
+	_fullscreen_btn = Button.new()
+	_fullscreen_btn.text = "VOLLBILD"
+	_fullscreen_btn.custom_minimum_size = Vector2(96, 38)
+	_fullscreen_btn.theme_type_variation = &"UtilityFlatButton"
+	_attach_press_tween(_fullscreen_btn)
+	util_row.add_child(_fullscreen_btn)
+
 	if OS.get_name() != "Web":
 		var quit_btn := Button.new()
 		quit_btn.text = "BEENDEN"
@@ -329,8 +373,10 @@ func _build_right_column(parent: HBoxContainer) -> void:
 
 	# Sub-panel drawer (Co-op / Fortschritt / Einstellungen)
 	_subpanel_wrap = PanelContainer.new()
+	_subpanel_wrap.theme_type_variation = &"SlateModalPanel"
 	_subpanel_wrap.visible = false
-	_subpanel_wrap.custom_minimum_size = Vector2(430, 330)
+	_subpanel_wrap.custom_minimum_size = Vector2(460, 410)
+	_subpanel_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(_subpanel_wrap)
 
 	var sp_vb := VBoxContainer.new()
@@ -402,6 +448,7 @@ func _wire_signals() -> void:
 	_coop_btn.pressed.connect(func(): coop_pressed.emit())
 	_progress_btn.pressed.connect(func(): progress_pressed.emit())
 	_settings_btn.pressed.connect(func(): settings_pressed.emit())
+	_fullscreen_btn.pressed.connect(_toggle_fullscreen_quick)
 
 	continue_pressed.connect(_on_continue_flow)
 	new_game_pressed.connect(_on_new_game_flow)
@@ -559,59 +606,46 @@ func _open_progress_subpanel() -> void:
 
 
 func _open_settings_subpanel() -> void:
-	_open_subpanel("EINSTELLUNGEN")
-	_add_slider_row("GESAMT-LAUTSTAERKE", GameState.master_volume, 0.0, 1.0, 0.01, func(val: float) -> String:
-		GameState.set_master_volume(val)
-		return "%d%%" % int(round(val * 100.0))
-	)
-	_add_slider_row("EFFEKT-LAUTSTAERKE", GameState.sfx_volume, 0.0, 1.0, 0.01, func(val: float) -> String:
-		GameState.set_sfx_volume(val)
-		return "%d%%" % int(round(val * 100.0))
-	)
-	_add_slider_row("MAUS-EMPFINDLICHKEIT", GameState.mouse_sensitivity, 0.2, 2.5, 0.05, func(val: float) -> String:
-		GameState.set_mouse_sensitivity(val)
-		return "%.2fx" % val
-	)
-
-	var keys_lbl := Label.new()
-	keys_lbl.text = "STEUERUNG: WASD Laufen | E Interaktion | Q Nehmen | B Umbau | ESC Menue"
-	keys_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	keys_lbl.theme_type_variation = &"MonoTelemetry"
-	keys_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
-	_subpanel_body.add_child(keys_lbl)
+	_open_subpanel("EINSTELLUNGEN // HARDWARE & STEUERUNG")
+	TCGFactoryTheme.build_settings_section(_subpanel_body)
 
 
-func _add_slider_row(label_text: String, initial: float, min_v: float, max_v: float, step_v: float, on_change: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	_subpanel_body.add_child(row)
+func _toggle_fullscreen_quick() -> void:
+	var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	GameState.set_resolution_preset("auto" if is_fs else "fullscreen")
 
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(155, 0)
-	lbl.theme_type_variation = &"MonoTelemetry"
-	lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
-	row.add_child(lbl)
 
-	var slider := HSlider.new()
-	slider.min_value = min_v
-	slider.max_value = max_v
-	slider.step = step_v
-	slider.value = initial
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(slider)
+func _on_settings_changed() -> void:
+	_refresh_hw_badge()
+	_update_responsive_layout()
 
-	var val_lbl := Label.new()
-	val_lbl.custom_minimum_size = Vector2(48, 0)
-	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	val_lbl.theme_type_variation = &"MonoTelemetry"
-	val_lbl.add_theme_color_override("font_color", TCGFactoryTheme.COL_OFFWHITE)
-	val_lbl.text = on_change.call(initial)
-	row.add_child(val_lbl)
 
-	slider.value_changed.connect(func(v: float):
-		val_lbl.text = on_change.call(v)
-	)
+func _refresh_hw_badge() -> void:
+	var hw := GameState.detect_hardware_profile()
+	var ctrl := "TOUCH" if GameState.is_touch_controls() else "MAUS+TASTATUR"
+	var rs := int(round(GameState.get_effective_render_scale() * 100.0))
+	var vp: Vector2i = hw.get("viewport_size", Vector2i(1280, 720))
+	if _hw_badge_lbl != null:
+		_hw_badge_lbl.text = "%s  |  %dx%d  |  3D %d%%" % [ctrl, vp.x, vp.y, rs]
+	if _fullscreen_btn != null:
+		var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		_fullscreen_btn.text = "FENSTER" if is_fs else "VOLLBILD"
+
+
+func _update_responsive_layout() -> void:
+	if _columns_box == null or get_viewport() == null:
+		return
+	var vp_size := get_viewport().get_visible_rect().size
+	var narrow := vp_size.x > 0.0 and vp_size.x < 940.0
+	_columns_box.vertical = narrow
+	_columns_box.add_theme_constant_override("separation", 20 if narrow else 36)
+	var col_w := clampf(vp_size.x - 48.0, 300.0, 460.0) if narrow else 460.0
+	if _ticket_panel != null:
+		_ticket_panel.custom_minimum_size = Vector2(col_w if narrow else 400.0, 360.0 if narrow else 440.0)
+	if _right_vb != null:
+		_right_vb.custom_minimum_size = Vector2(col_w, 380.0 if narrow else 440.0)
+	if _subpanel_wrap != null:
+		_subpanel_wrap.custom_minimum_size = Vector2(col_w, 380.0 if narrow else 410.0)
 
 
 func _on_coop_connection_changed(connected: bool) -> void:

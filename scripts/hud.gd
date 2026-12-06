@@ -161,14 +161,16 @@ var _coop_leave_btn: Button
 
 
 func _ready() -> void:
-	_touch_enabled = DisplayServer.is_touchscreen_available()
+	_touch_enabled = GameState.is_touch_controls()
 	_build_ui()
+	GameState.apply_display_settings()
 	GameState.state_changed.connect(_refresh_stats)
 	GameState.motif_updated.connect(_refresh_motif)
 	GameState.catalog_updated.connect(_refresh_catalog)
 	GameState.toast_message.connect(_show_toast)
 	GameState.action_feedback.connect(_on_action_feedback)
 	GameState.finale_reached.connect(_on_finale_reached)
+	GameState.settings_changed.connect(_on_settings_changed)
 	NetworkManager.room_updated.connect(_refresh_coop_panel)
 	NetworkManager.connection_changed.connect(func(_c): _refresh_coop_panel())
 	NetworkManager.room_error.connect(_on_coop_error)
@@ -180,6 +182,12 @@ func _ready() -> void:
 
 func set_player(player) -> void:
 	_player = player
+
+
+func _on_settings_changed() -> void:
+	_touch_enabled = GameState.is_touch_controls()
+	if _player != null:
+		on_player_mode_changed(_player.mode)
 
 
 var _ui_sprite_cache: Dictionary = {}
@@ -1777,7 +1785,7 @@ func _build_replace_panel(root: Control) -> void:
 	xbtn.theme_type_variation = &"UtilityFlatButton"
 	xbtn.pressed.connect(func():
 		_replace_panel.visible = false
-		if not DisplayServer.is_touchscreen_available():
+		if not GameState.is_touch_controls():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	)
 	hdr.add_child(xbtn)
@@ -1851,7 +1859,7 @@ func _open_replace_picker() -> void:
 		btn.disabled = (GameState.money + refund < cost)
 		btn.pressed.connect(func():
 			_replace_panel.visible = false
-			if not DisplayServer.is_touchscreen_available():
+			if not GameState.is_touch_controls():
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			if _player != null:
 				_player.replace_hovered_table_with(uid)
@@ -1863,7 +1871,7 @@ func _open_replace_picker() -> void:
 		none_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_replace_list.add_child(none_lbl)
 	_replace_panel.visible = true
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 

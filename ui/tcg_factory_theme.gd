@@ -97,6 +97,25 @@ static func build() -> Theme:
 	t.set_stylebox("disabled", "Button", _sb(COL_SLATE_PRESSED, COL_SLATE_BORDER, 1, 2, 14, 8, 14, 8))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 
+	# --- OptionButton & PopupMenu ---
+	t.set_stylebox("normal", "OptionButton", _sb(COL_MAT_BG, COL_SLATE_BORDER, 1, 2, 10, 6, 10, 6))
+	t.set_stylebox("hover", "OptionButton", _sb(COL_SLATE_HOVER, COL_OFFWHITE, 1, 2, 10, 6, 10, 6))
+	t.set_stylebox("pressed", "OptionButton", _sb(COL_SLATE_PRESSED, COL_OFFWHITE, 1, 2, 10, 6, 10, 6))
+	t.set_stylebox("disabled", "OptionButton", _sb(COL_SLATE_PRESSED, COL_SLATE_BORDER, 1, 2, 10, 6, 10, 6))
+	t.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
+	t.set_color("font_color", "OptionButton", COL_OFFWHITE)
+	t.set_color("font_hover_color", "OptionButton", Color.WHITE)
+	t.set_color("font_pressed_color", "OptionButton", COL_CARDSTOCK)
+	t.set_font("font", "OptionButton", mono_font)
+	t.set_font_size("font_size", "OptionButton", 12)
+
+	t.set_stylebox("panel", "PopupMenu", _sb(COL_SLATE_SURFACE, COL_SLATE_BORDER, 1, 2, 6, 6, 6, 6))
+	t.set_stylebox("hover", "PopupMenu", _sb(COL_PRESS_ACCENT, COL_PRESS_ACCENT, 0, 1, 8, 4, 8, 4))
+	t.set_color("font_color", "PopupMenu", COL_OFFWHITE)
+	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
+	t.set_font("font", "PopupMenu", mono_font)
+	t.set_font_size("font_size", "PopupMenu", 12)
+
 	t.set_stylebox("normal", "LineEdit", _sb(COL_MAT_BG, COL_SLATE_BORDER, 1, 2, 10, 6, 10, 6))
 	t.set_stylebox("focus", "LineEdit", _sb(COL_MAT_BG, COL_OFFWHITE, 2, 2, 10, 6, 10, 6))
 	t.set_color("font_color", "LineEdit", COL_OFFWHITE)
@@ -250,6 +269,173 @@ static func build_progression_section(parent: VBoxContainer) -> void:
 
 
 static func build_settings_section(parent: VBoxContainer) -> void:
+	for c in parent.get_children():
+		c.queue_free()
+
+	var hw := GameState.detect_hardware_profile()
+	var is_web: bool = bool(hw.get("is_web", false))
+	var is_mobile_native := OS.get_name() in ["Android", "iOS"]
+
+	# Hardware profile banner + Auto-Detect reset
+	var hw_box := PanelContainer.new()
+	hw_box.theme_type_variation = &"MatInsetPanel"
+	parent.add_child(hw_box)
+
+	var hw_vb := VBoxContainer.new()
+	hw_vb.add_theme_constant_override("separation", 6)
+	hw_box.add_child(hw_vb)
+
+	var hw_hdr := HBoxContainer.new()
+	hw_hdr.add_theme_constant_override("separation", 8)
+	hw_vb.add_child(hw_hdr)
+
+	var hw_title := Label.new()
+	hw_title.text = "HARDWARE-PROFIL"
+	hw_title.theme_type_variation = &"MonoTelemetry"
+	hw_title.add_theme_color_override("font_color", COL_CMYK_C)
+	hw_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hw_hdr.add_child(hw_title)
+
+	var auto_btn := Button.new()
+	auto_btn.text = "AUTO-ERKENNUNG"
+	auto_btn.theme_type_variation = &"UtilityFlatButton"
+	auto_btn.pressed.connect(func():
+		GameState.reset_hardware_auto()
+		build_settings_section(parent)
+	)
+	hw_hdr.add_child(auto_btn)
+
+	var hw_lbl := Label.new()
+	var active_ctrl := "Touch" if GameState.is_touch_controls() else "Maus+Tastatur"
+	var eff_rs := int(round(GameState.get_effective_render_scale() * 100.0))
+	var eff_ui := int(round(GameState.get_effective_ui_scale() * 100.0))
+	hw_lbl.text = "%s\nAktiv: %s | 3D %d%% | UI %d%%" % [
+		str(hw.get("summary_text", "")),
+		active_ctrl,
+		eff_rs,
+		eff_ui
+	]
+	hw_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hw_lbl.theme_type_variation = &"MonoTelemetry"
+	hw_lbl.add_theme_color_override("font_color", COL_OFFWHITE)
+	hw_vb.add_child(hw_lbl)
+
+	# --- Section: Resolution & Graphics ---
+	_add_section_header(parent, "AUFLOESUNG & GRAFIK")
+
+	var res_opts: Array = []
+	if is_web:
+		res_opts = [
+			["auto", "Auto (Container)"],
+			["windowed", "Fenster (Embed)"],
+			["fullscreen", "Vollbild"],
+		]
+	elif is_mobile_native:
+		res_opts = [["auto", "Auto (Nativ)"]]
+	else:
+		res_opts = [
+			["auto", "Auto (Optimal)"],
+			["1280x720", "1280 x 720 (HD)"],
+			["1600x900", "1600 x 900 (HD+)"],
+			["1920x1080", "1920 x 1080 (FHD)"],
+			["2560x1440", "2560 x 1440 (QHD)"],
+			["borderless", "Randlos"],
+			["fullscreen", "Vollbild"],
+		]
+	_add_option_row(parent, "ANZEIGE", res_opts, GameState.resolution_preset, func(id: String):
+		GameState.set_resolution_preset(id)
+		build_settings_section(parent)
+	)
+
+	_add_option_row(parent, "3D RENDER-SKALA", [
+		["auto", "Auto (%d%%)" % int(round(float(hw.get("recommended_render_scale", 1.0)) * 100.0))],
+		["0.65", "65% (Leistung)"],
+		["0.75", "75% (Mobil)"],
+		["1.0", "100% (Nativ)"],
+		["1.25", "125% (Scharf)"],
+	], GameState.render_scale_mode, func(id: String):
+		GameState.set_render_scale_mode(id)
+		build_settings_section(parent)
+	)
+
+	_add_option_row(parent, "UI-SKALA", [
+		["auto", "Auto (%d%%)" % int(round(float(hw.get("recommended_ui_scale", 1.0)) * 100.0))],
+		["0.85", "85% (Kompakt)"],
+		["1.0", "100% (Standard)"],
+		["1.15", "115% (Gross)"],
+		["1.3", "130% (Extra Gross)"],
+	], GameState.ui_scale_mode, func(id: String):
+		GameState.set_ui_scale_mode(id)
+		build_settings_section(parent)
+	)
+
+	_add_option_row(parent, "KANTENGLAETTUNG", [
+		["auto", "Auto"],
+		["off", "Aus"],
+		["2x", "2x MSAA"],
+		["4x", "4x MSAA"],
+	], GameState.msaa_mode, func(id: String):
+		GameState.set_msaa_mode(id)
+	)
+
+	# --- Section: Controls ---
+	_add_section_header(parent, "STEUERUNG")
+
+	var rec_ctrl_lbl := "Touch" if str(hw.get("recommended_control_mode", "mouse_kb")) == "touch" else "Maus+Tastatur"
+	_add_option_row(parent, "EINGABEMODUS", [
+		["auto", "Auto (%s)" % rec_ctrl_lbl],
+		["mouse_kb", "Maus + Tastatur"],
+		["touch", "Touch (Mobil)"],
+	], GameState.control_mode, func(id: String):
+		GameState.set_control_mode(id)
+		build_settings_section(parent)
+	)
+
+	var mouse_mult := GameState.mouse_sensitivity / GameState.DEFAULT_MOUSE_SENSITIVITY
+	_add_slider_row(parent, "MAUS-EMPFINDL.", mouse_mult, 0.2, 2.5, 0.05, func(val: float) -> String:
+		GameState.set_mouse_sensitivity(val * GameState.DEFAULT_MOUSE_SENSITIVITY)
+		return "%.2fx" % val
+	)
+
+	var touch_mult := GameState.touch_sensitivity / GameState.DEFAULT_TOUCH_SENSITIVITY
+	_add_slider_row(parent, "TOUCH-EMPFINDL.", touch_mult, 0.4, 2.5, 0.05, func(val: float) -> String:
+		GameState.set_touch_sensitivity(val * GameState.DEFAULT_TOUCH_SENSITIVITY)
+		return "%.2fx" % val
+	)
+
+	var inv_row := HBoxContainer.new()
+	inv_row.add_theme_constant_override("separation", 8)
+	parent.add_child(inv_row)
+	var inv_lbl := Label.new()
+	inv_lbl.text = "Y-ACHSE INVERTIEREN"
+	inv_lbl.custom_minimum_size = Vector2(150, 0)
+	inv_lbl.theme_type_variation = &"MonoTelemetry"
+	inv_lbl.add_theme_color_override("font_color", COL_OFFWHITE)
+	inv_row.add_child(inv_lbl)
+	var inv_btn := Button.new()
+	inv_btn.text = "AN" if GameState.invert_y else "AUS"
+	inv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inv_btn.theme_type_variation = &"UtilityFlatButton"
+	inv_btn.pressed.connect(func():
+		GameState.set_invert_y(not GameState.invert_y)
+		inv_btn.text = "AN" if GameState.invert_y else "AUS"
+	)
+	inv_row.add_child(inv_btn)
+
+	var keys_box := PanelContainer.new()
+	keys_box.theme_type_variation = &"MatInsetPanel"
+	parent.add_child(keys_box)
+
+	var keys_lbl := Label.new()
+	keys_lbl.text = "TASTENBELEGUNG:\nWASD Laufen  |  E / LMB Benutzen  |  Q Nehmen/Ablegen\nB Bau-Modus  |  R Drehen (Bau)  |  V Sauger  |  ESC Menue"
+	keys_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	keys_lbl.theme_type_variation = &"MonoTelemetry"
+	keys_lbl.add_theme_color_override("font_color", COL_OFFWHITE)
+	keys_box.add_child(keys_lbl)
+
+	# --- Section: Audio ---
+	_add_section_header(parent, "AUDIO")
+
 	_add_slider_row(parent, "GESAMT-LAUTSTAERKE", GameState.master_volume, 0.0, 1.0, 0.01, func(val: float) -> String:
 		GameState.set_master_volume(val)
 		return "%d%%" % int(round(val * 100.0))
@@ -258,21 +444,42 @@ static func build_settings_section(parent: VBoxContainer) -> void:
 		GameState.set_sfx_volume(val)
 		return "%d%%" % int(round(val * 100.0))
 	)
-	_add_slider_row(parent, "MAUS-EMPFINDLICHKEIT", GameState.mouse_sensitivity, 0.2, 2.5, 0.05, func(val: float) -> String:
-		GameState.set_mouse_sensitivity(val)
-		return "%.2fx" % val
+
+
+static func _add_section_header(parent: VBoxContainer, title_text: String) -> void:
+	var lbl := Label.new()
+	lbl.text = title_text
+	lbl.theme_type_variation = &"MonoTelemetry"
+	lbl.add_theme_color_override("font_color", COL_CARDSTOCK_BORDER)
+	parent.add_child(lbl)
+
+
+static func _add_option_row(parent: VBoxContainer, label_text: String, options: Array, current_id: String, on_select: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.custom_minimum_size = Vector2(150, 0)
+	lbl.theme_type_variation = &"MonoTelemetry"
+	lbl.add_theme_color_override("font_color", COL_OFFWHITE)
+	row.add_child(lbl)
+
+	var opt := OptionButton.new()
+	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sel_idx := 0
+	for i in range(options.size()):
+		var entry: Array = options[i]
+		opt.add_item(str(entry[1]), i)
+		if str(entry[0]) == current_id:
+			sel_idx = i
+	opt.selected = sel_idx
+	opt.item_selected.connect(func(idx: int):
+		var chosen_id := str(options[idx][0])
+		on_select.call(chosen_id)
 	)
-
-	var keys_box := PanelContainer.new()
-	keys_box.theme_type_variation = &"MatInsetPanel"
-	parent.add_child(keys_box)
-
-	var keys_lbl := Label.new()
-	keys_lbl.text = "STEUERUNG: WASD Laufen | E Interaktion | Q Nehmen | B Umbau | ESC Menue"
-	keys_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	keys_lbl.theme_type_variation = &"MonoTelemetry"
-	keys_lbl.add_theme_color_override("font_color", COL_OFFWHITE)
-	keys_box.add_child(keys_lbl)
+	row.add_child(opt)
 
 
 static func _add_slider_row(parent: VBoxContainer, label_text: String, initial: float, min_v: float, max_v: float, step_v: float, on_change: Callable) -> void:

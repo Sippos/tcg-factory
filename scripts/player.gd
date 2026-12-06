@@ -69,10 +69,16 @@ var _held_items: Array[MeshInstance3D] = []
 var _held_mat_paper: StandardMaterial3D = null
 var _held_mat_printed: StandardMaterial3D = null
 var _hand_craft_rig: Node3D = null
+var _fp_hands_root: Node3D = null
+var _fp_left_hand: Dictionary = {}
+var _fp_right_hand: Dictionary = {}
+var _fp_hand_time: float = 0.0
+var _fp_walk_phase: float = 0.0
+var _fp_action_pulse: float = 0.0
 
 
 func _ready() -> void:
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if raycast != null:
 		raycast.collision_mask = 9
@@ -80,6 +86,7 @@ func _ready() -> void:
 	_init_held_pool()
 	_init_hand_craft_rig()
 	_init_vacuum_tool()
+	_init_fp_hands()
 	_init_ghost_preview()
 	GameState.state_changed.connect(_update_held_visual)
 	GameState.motif_updated.connect(_update_held_visual)
@@ -147,6 +154,31 @@ func _init_hand_craft_rig() -> void:
 	_hand_craft_rig.position = Vector3(0.0, -0.05, -0.54)
 	_hand_craft_rig.rotation_degrees = Vector3(64.0, 0.0, 0.0)
 	camera.add_child(_hand_craft_rig)
+
+
+func _init_fp_hands() -> void:
+	_fp_hands_root = Node3D.new()
+	_fp_hands_root.name = "FirstPersonHands"
+	camera.add_child(_fp_hands_root)
+
+	var cuff_col := Color(0.85, 0.22, 0.16)
+	if NetworkManager.is_connected_mp:
+		var me: Dictionary = NetworkManager.peers.get(NetworkManager.my_id, {})
+		var c: Variant = me.get("color", cuff_col)
+		if c is Color:
+			cuff_col = c
+
+	_fp_left_hand = HandBuilder.create_hand(true, Color(0.92, 0.84, 0.76), cuff_col, 0.88)
+	var lh := _fp_left_hand["root"] as Node3D
+	lh.position = Vector3(-0.26, -0.22, -0.36)
+	lh.rotation_degrees = Vector3(-16.0, 14.0, 10.0)
+	_fp_hands_root.add_child(lh)
+
+	_fp_right_hand = HandBuilder.create_hand(false, Color(0.92, 0.84, 0.76), cuff_col, 0.88)
+	var rh := _fp_right_hand["root"] as Node3D
+	rh.position = Vector3(0.26, -0.22, -0.36)
+	rh.rotation_degrees = Vector3(-16.0, -14.0, -10.0)
+	_fp_hands_root.add_child(rh)
 
 
 func _init_vacuum_tool() -> void:
@@ -268,7 +300,7 @@ func enter_hand_craft() -> void:
 	if _hud and _hud.has_method("set_prompt"):
 		_hud.set_prompt("")
 	held_visual.visible = false
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _hud and _hud.has_method("on_player_mode_changed"):
 		_hud.on_player_mode_changed(mode)
@@ -282,19 +314,24 @@ func set_hud(hud_node: Node) -> void:
 func apply_look_delta(delta_px: Vector2) -> void:
 	if mode != Mode.FPS and mode != Mode.PLACE_TABLE and mode != Mode.PLACE_CONVEYOR and mode != Mode.BUILD_EDIT:
 		return
-	rotate_y(-delta_px.x * touch_look_sensitivity)
-	_pitch = clampf(_pitch - delta_px.y * touch_look_sensitivity, deg_to_rad(-75.0), deg_to_rad(75.0))
+	var sens: float = GameState.touch_sensitivity
+	var y_sign: float = -1.0 if GameState.invert_y else 1.0
+	rotate_y(-delta_px.x * sens)
+	_pitch = clampf(_pitch - delta_px.y * sens * y_sign, deg_to_rad(-75.0), deg_to_rad(75.0))
 	head.rotation.x = _pitch
 
 
 func trigger_interact() -> void:
 	if mode == Mode.FPS and hovered_station != null:
+		_fp_action_pulse = 1.0
 		hovered_station.interact(self)
 		NetworkManager.request_sync_soon()
 	elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR:
+		_fp_action_pulse = 1.0
 		confirm_placement()
 		NetworkManager.request_sync_soon()
 	elif mode == Mode.BUILD_EDIT:
+		_fp_action_pulse = 1.0
 		if hovered_station != null:
 			move_hovered_object()
 		elif hovered_belt != null:
@@ -305,6 +342,7 @@ func trigger_interact() -> void:
 func trigger_secondary_interact() -> void:
 	if mode == Mode.FPS and hovered_station != null and not vacuum_equipped:
 		if hovered_station.has_method("interact_secondary"):
+			_fp_action_pulse = 1.0
 			hovered_station.interact_secondary(self)
 			NetworkManager.request_sync_soon()
 
@@ -313,7 +351,7 @@ func toggle_build_mode() -> void:
 	if mode == Mode.FPS:
 		mode = Mode.BUILD_EDIT
 		_clear_build_hover()
-		if not DisplayServer.is_touchscreen_available():
+		if not GameState.is_touch_controls():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		if _hud and _hud.has_method("on_player_mode_changed"):
 			_hud.on_player_mode_changed(mode)
@@ -382,8 +420,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if mode == Mode.FPS or mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR or mode == Mode.BUILD_EDIT:
 		if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			var sens: float = GameState.mouse_sensitivity
+			var y_sign: float = -1.0 if GameState.invert_y else 1.0
 			rotate_y(-event.relative.x * sens)
-			_pitch = clampf(_pitch - event.relative.y * sens, deg_to_rad(-75.0), deg_to_rad(75.0))
+			_pitch = clampf(_pitch - event.relative.y * sens * y_sign, deg_to_rad(-75.0), deg_to_rad(75.0))
 			head.rotation.x = _pitch
 		elif mode == Mode.PLACE_TABLE and event is InputEventKey and event.pressed and event.keycode == KEY_R:
 			rotate_placement()
@@ -395,20 +434,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and (mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR):
 			cancel_placement()
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and event.device != -1:
-			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not DisplayServer.is_touchscreen_available():
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not GameState.is_touch_controls():
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			elif mode == Mode.FPS and hovered_station != null and not vacuum_equipped:
+				_fp_action_pulse = 1.0
 				hovered_station.interact(self)
 				NetworkManager.request_sync_soon()
 			elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR:
+				_fp_action_pulse = 1.0
 				confirm_placement()
 			elif mode == Mode.BUILD_EDIT:
 				trigger_interact()
 		elif event.is_action_pressed("interact"):
 			if mode == Mode.FPS and hovered_station != null and not vacuum_equipped:
+				_fp_action_pulse = 1.0
 				hovered_station.interact(self)
 				NetworkManager.request_sync_soon()
 			elif mode == Mode.PLACE_TABLE or mode == Mode.PLACE_CONVEYOR:
+				_fp_action_pulse = 1.0
 				confirm_placement()
 			elif mode == Mode.BUILD_EDIT:
 				trigger_interact()
@@ -454,7 +497,7 @@ func _physics_process(delta: float) -> void:
 
 func _process_vacuum(delta: float) -> void:
 	var holding: bool = touch_vacuum_held or Input.is_action_pressed("interact")
-	if not DisplayServer.is_touchscreen_available() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if not GameState.is_touch_controls() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		holding = true
 	_is_vacuuming = holding
 	if _vacuum_root != null:
@@ -510,6 +553,66 @@ func _process(delta: float) -> void:
 		if camera.global_position.distance_to(camera_mount.global_position) < 0.01:
 			camera.transform = Transform3D.IDENTITY
 			_returning_to_head = false
+	_animate_fp_hands(delta)
+
+
+func _animate_fp_hands(delta: float) -> void:
+	if _fp_hands_root == null or _fp_left_hand.is_empty() or _fp_right_hand.is_empty():
+		return
+	_fp_hands_root.visible = (mode != Mode.STATION)
+	if not _fp_hands_root.visible:
+		return
+
+	_fp_hand_time += delta
+	_fp_action_pulse = maxf(0.0, _fp_action_pulse - delta * 5.2)
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	var move_amt := clampf(horiz_speed / maxf(move_speed, 0.1), 0.0, 1.0)
+	if move_amt > 0.05:
+		_fp_walk_phase += delta * (7.0 + move_amt * 4.0)
+
+	var idle_y := sin(_fp_hand_time * 2.1) * 0.006
+	var bob_x := cos(_fp_walk_phase) * 0.012 * move_amt
+	var bob_y := absf(sin(_fp_walk_phase)) * 0.014 * move_amt
+	var reach_z := -sin(_fp_action_pulse * PI) * 0.095
+	var reach_pitch := -sin(_fp_action_pulse * PI) * 18.0
+
+	var holding := (held_visual != null and held_visual.visible)
+	var two_handed := holding and (GameState.held_type == GameState.ItemType.RAW_SHEET or GameState.held_type == GameState.ItemType.UNCUT_SHEET)
+	var vac_active := (mode == Mode.FPS and vacuum_equipped and GameState.vacuum_collector)
+
+	# Left hand target
+	var l_pos := Vector3(-0.26 + bob_x, -0.22 + idle_y - bob_y, -0.36)
+	var l_rot := Vector3(-16.0, 14.0, 10.0)
+	var l_grip := 0.14
+	if two_handed:
+		l_pos = Vector3(0.06 + bob_x * 0.4, -0.21 + idle_y * 0.5 - bob_y * 0.4, -0.44 + reach_z * 0.5)
+		l_rot = Vector3(12.0, -28.0, 26.0)
+		l_grip = 0.85
+
+	# Right hand target
+	var r_pos := Vector3(0.26 + bob_x, -0.22 - idle_y - bob_y, -0.36 + reach_z)
+	var r_rot := Vector3(-16.0 + reach_pitch, -14.0, -10.0)
+	var r_grip := 0.14 + _fp_action_pulse * 0.55
+
+	if vac_active:
+		var shake := Vector3(randf_range(-0.003, 0.003), randf_range(-0.003, 0.003), 0.0) if _is_vacuuming else Vector3.ZERO
+		r_pos = Vector3(0.24, -0.24, -0.41) + shake
+		r_rot = Vector3(-42.0, 8.0, -16.0)
+		r_grip = 0.92
+	elif holding:
+		r_pos = Vector3(0.21 + bob_x * 0.4, -0.20 + idle_y * 0.5 - bob_y * 0.4, -0.44 + reach_z * 0.6)
+		r_rot = Vector3(14.0 + reach_pitch * 0.4, 24.0, -24.0)
+		r_grip = 0.88
+
+	var lh := _fp_left_hand["root"] as Node3D
+	var rh := _fp_right_hand["root"] as Node3D
+	var ht := clampf(delta * 16.0, 0.0, 1.0)
+	lh.position = lh.position.lerp(l_pos, ht)
+	lh.rotation_degrees = lh.rotation_degrees.lerp(l_rot, ht)
+	rh.position = rh.position.lerp(r_pos, ht)
+	rh.rotation_degrees = rh.rotation_degrees.lerp(r_rot, ht)
+	HandBuilder.set_grip(_fp_left_hand, l_grip)
+	HandBuilder.set_grip(_fp_right_hand, r_grip)
 
 
 func _update_raycast() -> void:
@@ -585,7 +688,7 @@ func enter_station(station: StationBase) -> void:
 	if _hud and _hud.has_method("set_prompt"):
 		_hud.set_prompt("")
 	held_visual.visible = false
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _hud and _hud.has_method("on_player_mode_changed"):
 		_hud.on_player_mode_changed(mode)
@@ -603,7 +706,7 @@ func enter_station_camera(station: StationBase, target_transform: Transform3D) -
 	if _hud and _hud.has_method("set_prompt"):
 		_hud.set_prompt("")
 	held_visual.visible = false
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _hud and _hud.has_method("on_player_mode_changed"):
 		_hud.on_player_mode_changed(mode)
@@ -641,7 +744,7 @@ func start_table_placement(station: StationBase, label_text: String, is_moving: 
 	if _ghost_root != null:
 		_ghost_root.visible = true
 	_update_table_ghost()
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if _hud and _hud.has_method("on_player_mode_changed"):
 		_hud.on_player_mode_changed(mode)
@@ -727,7 +830,7 @@ func start_conveyor_placement(main_node: Node) -> void:
 	mode = Mode.PLACE_CONVEYOR
 	if _hud and _hud.has_method("set_prompt"):
 		_hud.set_prompt("")
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if _hud and _hud.has_method("on_player_mode_changed"):
 		_hud.on_player_mode_changed(mode)
@@ -1059,7 +1162,7 @@ func exit_station() -> void:
 	mode = Mode.FPS
 	_returning_to_head = true
 	_update_held_visual()
-	if not DisplayServer.is_touchscreen_available():
+	if not GameState.is_touch_controls():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if _hud and _hud.has_method("set_station_hint"):
 		_hud.set_station_hint("")
@@ -1071,11 +1174,11 @@ func exit_station() -> void:
 func set_ui_menu_mode(open: bool) -> void:
 	if open:
 		mode = Mode.UI_MENU
-		if not DisplayServer.is_touchscreen_available():
+		if not GameState.is_touch_controls():
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		mode = Mode.FPS
-		if not DisplayServer.is_touchscreen_available():
+		if not GameState.is_touch_controls():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if _hud and _hud.has_method("on_player_mode_changed"):
 		_hud.on_player_mode_changed(mode)
